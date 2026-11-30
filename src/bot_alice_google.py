@@ -229,8 +229,8 @@ class Alice(GoogleBot):
                             await self.set_chess_manager_config(message)
                 
                         except Exception as e:
-                            await message.reply("Sorry, I couldn't clean this room.")
-                            LogSystem().write('e', f"User {message.author.name} got an error while clearing history for channel {target_channel_id}: {e}")
+                            await message.reply("Sorry, I'm having a bit of an issue.")
+                            LogSystem().write('e', f"User {message.author.name} got an error while configuring chess engine for channel {target_channel_id}: {e}")
                     else:
                         if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels):
                             return
