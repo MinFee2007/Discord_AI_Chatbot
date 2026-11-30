@@ -34,7 +34,8 @@ class BaseBot:
         self.active_chess_game:dict[int,dict] = {} # {channel_id:{"manager":ChessManager(), "player_id": int, "bot_color":chess.BLACK|chess.WHITE}}
         self.default_chess_max_depth: int = 10
         self.default_chess_time_limit_ns: int = 800_000_000
-        self.chess_manager_config = {} # {channel_id:{"max_depth":int,"time_limit_ns":int}}
+        self.default_chess_max_qs_depth: int = 6
+        self.chess_manager_config = {} # {channel_id:{"max_depth":int,"time_limit_ns":int,"max_qs_depth":int}}
 
         # Configure intents and initialize the client as an instance attribute
         intents = discord.Intents.default()
@@ -306,7 +307,8 @@ class BaseBot:
         if args_str.lower() == "default":
             self.chess_manager_config[message.channel.id] = {
                 "max_depth": self.default_chess_max_depth,
-                "time_limit_ns": self.default_chess_time_limit_ns
+                "time_limit_ns": self.default_chess_time_limit_ns,
+                "max_qs_depth": self.default_chess_max_qs_depth
             }
             if message.channel.id in self.active_chess_game:
                 manager:ChessManager = self.active_chess_game[message.channel.id]["manager"]
@@ -314,33 +316,44 @@ class BaseBot:
                 manager.time_limit_ns = self.default_chess_time_limit_ns
             reply = (
                 f"Chess engine configuration reset to default:\n"
-                f"(max_depth={self.default_chess_max_depth}, time_limit_ns={self.default_chess_time_limit_ns})."
+                f"- max_depth={self.default_chess_max_depth}\n"
+                f"- time_limit_ns={self.default_chess_time_limit_ns}\n"
+                f"- max_qs_depth={self.default_chess_max_qs_depth}"
             )
             await message.reply(reply)
             return
 
         parts = args_str.split(" ")
-        if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
-            await message.reply("Please provide two positive integers for '<max_depth>' and '<time_limit_ns>', or 'default'.")
+        if len(parts) != 3 or not (parts[0].isdigit() and parts[1].isdigit() and parts[2].isdigit()):
+            await message.reply("Please provide three positive integers for '<max_depth>' and '<time_limit_ns>' and '<max_qs_depth>', or 'default'.")
             return
 
         max_depth = int(parts[0])
         time_limit_ns = int(parts[1])
+        max_qs_depth = int(parts[2])
+        invalid = False
 
         if not (1 <= max_depth <= 20):
             await message.reply("'max_depth' must be between 1 and 20.")
-            return
+            invalid = True
         if not (10_000_000 <= time_limit_ns <= 10_000_000_000):  # 10ms to 10s
             await message.reply("'time_limit_ns' must be between 10,000,000 (0.01s) and 10,000,000,000 (10s).")
-            return
+            invalid = True
+        if not (3 <= max_qs_depth <= 10):
+            await message.reply("'max_qs_depth' must be between 3 and 10.")
+            invalid = True
+        if invalid: return
 
         self.chess_manager_config[message.channel.id] = {
             "max_depth": max_depth,
-            "time_limit_ns": time_limit_ns
+            "time_limit_ns": time_limit_ns,
+            "max_qs_depth": max_qs_depth
         }
         reply = (
             f"Chess engine configuration is set:\n"
-            f"(max_depth={max_depth}, time_limit_ns={time_limit_ns})."
+            f"- max_depth={max_depth}\n"
+            f"- time_limit_ns={time_limit_ns}\n"
+            f"- max_qs_depth={max_qs_depth}"
         )
         await message.reply(reply)
 
@@ -494,11 +507,13 @@ class BaseBot:
         # Initialize the chess game
         max_depth = self.default_chess_max_depth
         time_limit_ns = self.default_chess_time_limit_ns
+        max_qs_depth = self.default_chess_max_qs_depth
         if message.channel.id in self.chess_manager_config:
             max_depth = self.chess_manager_config[message.channel.id]["max_depth"]
             time_limit_ns = self.chess_manager_config[message.channel.id]["time_limit_ns"]
+            max_qs_depth = self.chess_manager_config[message.channel.id]["max_qs_depth"]
         self.active_chess_game[message.channel.id] = {
-            "manager": ChessManager(max_depth, time_limit_ns),
+            "manager": ChessManager(max_depth, time_limit_ns, max_qs_depth),
             "player_id": message.author.id,
             "bot_color": bot_color
         }
