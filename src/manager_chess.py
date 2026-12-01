@@ -441,11 +441,12 @@ class ChessManager:
         best_top_moves: list[tuple[chess.Move, float]] = []
 
         for depth in range(1, self.max_depth+1):
+            current_end_time = -1 if depth == 1 else end_time # Avoid timeout while analyzing at depth == 1 leading to empty best_top_moves list
             current_scored_moves: list[tuple[chess.Move, float]] = []
             try:
                 for move in ordered_moves:
                     board_state.push(move)
-                    score, _ = self.alpha_beta(board_state, depth-1, -math.inf, math.inf, not is_white_turn, end_time, ply=1)
+                    score, _ = self.alpha_beta(board_state, depth-1, -math.inf, math.inf, not is_white_turn, current_end_time, ply=1)
                     board_state.pop()
                     current_scored_moves.append((move, score))
 
