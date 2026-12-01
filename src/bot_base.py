@@ -576,7 +576,7 @@ class BaseBot:
         """Handle user's surrender in chess"""
         self.ensure_chat_session(message.channel.id)
         del self.active_chess_game[message.channel.id]
-        reply = await self.get_response("System Notification: Your opponent surrendered the chess game. Say something to them.", message.channel.id)
+        reply = await self.get_response(f"System Notification: Your opponent {message.author.display_name} surrendered the chess game. Say something to them.", message.channel.id)
         await self.send_reply(message, reply)
 
     async def show_board(self, message:discord.Message):

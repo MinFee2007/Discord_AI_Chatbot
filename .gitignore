@@ -15,4 +15,10 @@ histories/
 __pycache__/
 *.pyc
 
+# Permission folder
+permission/
+
+# History folder
+histories/
+
 test.py
