@@ -200,6 +200,14 @@ class Alice(GoogleBot):
                         if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels):
                             return
                         await message.reply("Sorry, I can't do that for you.")
+                elif message.content.startswith(f"<@{self.discord_client.user.id}>, show config chess") or message.content.startswith(f"<@!{self.discord_client.user.id}>, show config chess"):
+                    # Show chess engine configuration
+                    if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels):
+                        return
+                    if self.is_sleeping:
+                        await message.reply(f"zzz *{self.bot_name} is sleeping peacefully* zzz")
+                        return
+                    await self.set_chess_manager_config(message)
                 elif message.content.startswith(f"<@{self.discord_client.user.id}>, config chess") or message.content.startswith(f"<@!{self.discord_client.user.id}>, config chess"):
                     # Configure chess engine
                     if (message.author.id in self.bot_permission_users) and (message.author.id not in self.forbidden_users):
@@ -213,14 +221,6 @@ class Alice(GoogleBot):
                         if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels):
                             return
                         await message.reply("Sorry, I can't do that for you.")
-                elif message.content.startswith(f"<@{self.discord_client.user.id}>, show config chess") or message.content.startswith(f"<@!{self.discord_client.user.id}>, show config chess"):
-                    # Show chess engine configuration
-                    if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels):
-                        return
-                    if self.is_sleeping:
-                        await message.reply(f"zzz *{self.bot_name} is sleeping peacefully* zzz")
-                        return
-                    await self.set_chess_manager_config(message)
                 elif message.content.startswith(f"<@{self.discord_client.user.id}>, let's play chess") or message.content.startswith(f"<@!{self.discord_client.user.id}>, let's play chess"):
                     # Start a chess game
                     if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels) or (message.channel.id in self.active_chess_game):
