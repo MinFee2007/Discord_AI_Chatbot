@@ -132,18 +132,7 @@ class Alice(GoogleBot):
                     # Add a channel into forbidden channels (the command can be either "do not come in here" or "do not come in <channel_id>")
                     if len(self.bot_permission_users) > 0 and (message.author.id == self.bot_permission_users[0]):
                         try:
-                            # Get target channel id
-                            target_channel_id = None
-                            parts = message.content.split("in ",1)
-                            arg = parts[1].strip() if len(parts) > 1 else ""
-                            if arg == 'here':
-                                target_channel_id = message.channel.id
-                            elif arg.isdigit():
-                                target_channel_id = int(arg)
-                            else:
-                                raise Exception(f"Unable to find channel ID from message: {message.content}")
-                            # Abadon channel
-                            self.abandon_channel(channel_id=target_channel_id)
+                            self.abandon_channel(message)
                             await message.reply("Understood.")
 
                         except Exception as e:
@@ -158,18 +147,7 @@ class Alice(GoogleBot):
                     # Remove a channel from forbidden channels (the command can be either "you can come in here" or "you can come in <channel_id>")
                     if len(self.bot_permission_users) > 0 and (message.author.id == self.bot_permission_users[0]):
                         try:
-                            # Get target channel id
-                            target_channel_id = None
-                            parts = message.content.split("in ",1)
-                            arg = parts[1].strip() if len(parts) > 1 else ""
-                            if arg == 'here':
-                                target_channel_id = message.channel.id
-                            elif arg.isdigit():
-                                target_channel_id = int(parts[1].strip())
-                            else:
-                                raise Exception(f"Unable to find channel ID from message: {message.content}")
-                            # Removing channel from forbidden channels
-                            self.unabandon_channel(channel_id=target_channel_id)
+                            self.unabandon_channel(message)
                             await message.reply("Understood.")
 
                         except Exception as e:
@@ -235,7 +213,14 @@ class Alice(GoogleBot):
                         if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels):
                             return
                         await message.reply("Sorry, I can't do that for you.")
-
+                elif message.content.startswith(f"<@{self.discord_client.user.id}>, show config chess") or message.content.startswith(f"<@!{self.discord_client.user.id}>, show config chess"):
+                    # Show chess engine configuration
+                    if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels):
+                        return
+                    if self.is_sleeping:
+                        await message.reply(f"zzz *{self.bot_name} is sleeping peacefully* zzz")
+                        return
+                    await self.set_chess_manager_config(message)
                 elif message.content.startswith(f"<@{self.discord_client.user.id}>, let's play chess") or message.content.startswith(f"<@!{self.discord_client.user.id}>, let's play chess"):
                     # Start a chess game
                     if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels) or (message.channel.id in self.active_chess_game):
@@ -284,6 +269,19 @@ class Alice(GoogleBot):
                     except Exception as e:
                         await message.reply("Sorry, I'm having a bit of an issue.")
                         LogSystem().write('e',f"{e}")
+                elif message.content.startswith(f"<@{self.discord_client.user.id}>, end chess game in ") or message.content.startswith(f"<@!{self.discord_client.user.id}>, end chess game in "):
+                    # Force the chess game to end in a channel
+                    if ((message.author.id in self.bot_permission_users) and (message.author.id not in self.forbidden_users)) or (message.channel.id in self.active_chess_game and message.author.id == self.active_chess_game[message.channel.id]["player_id"]):
+                        try:
+                            await self.end_chess_game(message)
+                
+                        except Exception as e:
+                            await message.reply("Sorry, I'm having a bit of an issue.")
+                            LogSystem().write('e', f"User {message.author.name} got an error while ending chess game: {e}")
+                    else:
+                        if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels):
+                            return
+                        await message.reply("Sorry, I can't do that for you.")
                 else:
                     # Botchat features
                     if (message.author.id in self.forbidden_users) or (message.channel.id in self.forbidden_channels):

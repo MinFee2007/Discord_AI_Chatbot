@@ -111,15 +111,37 @@ class BaseBot:
         self.chat_history.clear()
         self.push_history_file()
 
-    def abandon_channel(self, channel_id:int):
+    def abandon_channel(self, message:discord.Message):
         """Add a channel into forbidden channels"""
+        # Get target channel id
+        channel_id = None
+        parts = message.content.split("in ",1)
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if arg == 'here':
+            channel_id = message.channel.id
+        elif arg.isdigit():
+            channel_id = int(arg)
+        else:
+            raise Exception(f"Unable to find channel ID from message: {message.content}")
+        # Proccess abandoning channel
         if channel_id not in self.forbidden_channels:
             self.forbidden_channels.append(channel_id)
             with open(self.forbidden_channels_filepath,"a") as file:
                 file.write(f"{channel_id}\n")
 
-    def unabandon_channel(self, channel_id:int):
+    def unabandon_channel(self, message:discord.Message):
         """Remove a channel from forbidden channels"""
+        # Get target channel id
+        channel_id = None
+        parts = message.content.split("in ",1)
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if arg == 'here':
+            channel_id = message.channel.id
+        elif arg.isdigit():
+            channel_id = int(arg)
+        else:
+            raise Exception(f"Unable to find channel ID from message: {message.content}")
+        # Proccess unabandoning channel
         if channel_id in self.forbidden_channels:
             self.forbidden_channels.remove(channel_id)
             with open(self.forbidden_channels_filepath,"w") as file:
@@ -357,6 +379,25 @@ class BaseBot:
         )
         await message.reply(reply)
 
+    async def show_chess_manager_config(self, message:discord.Message):
+        """Show chess engine configuration"""
+        channel_id = message.channel.id
+        if channel_id in self.chess_manager_config:
+            reply = (
+                "Chess manager configuration:\n"
+                f"- max_depth={self.chess_manager_config[channel_id]["max_depth"]}\n"
+                f"- time_limit_ns={self.chess_manager_config[channel_id]["time_limit_ns"]}\n"
+                f"- max_qs_depth={self.chess_manager_config[channel_id]["max_qs_depth"]}"
+            )
+        else:
+            reply = (
+                "Chess manager configuration (have not been configured yet):\n"
+                f"- max_depth={self.default_chess_max_depth}\n"
+                f"- time_limit_ns={self.default_chess_time_limit_ns}\n"
+                f"- max_qs_depth={self.default_chess_max_qs_depth}"
+            )
+        await message.reply(reply)
+
     def parse_chess_turn_message(self, raw_content: str, bot_id: int) -> tuple[str | None, str]:
         """
         Extract (move_str, user_comment) from user message:
@@ -489,7 +530,7 @@ class BaseBot:
 
     async def start_chess(self, message:discord.Message):
         """Start a chess game with a player"""
-        LogSystem().write('n',f"User {message.author.name} started a chess game with {self.bot_name}")
+        LogSystem().write('n',f"User with ID {message.author.id} and nickname {message.author.name} started a chess game with {self.bot_name} in channel {message.channel.id}")
         
         # Build the starting setup
         game_setup:ChessGameSetup = await self.build_initial_chess_setup(message=message)
@@ -596,6 +637,45 @@ class BaseBot:
         )
         board_img = discord.File(fp=board_img_bytestream, filename="board.png")
         await message.reply(file=board_img)
+
+    async def end_chess_game(self, message:discord.Message):
+        """Force the chess game to end in a channel"""
+        # Get target channel ID
+        target_channel_id = None
+        parts = message.content.split("in ", 1)
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if arg == 'here':
+            target_channel_id = message.channel.id
+        elif arg.isdigit():
+            target_channel_id = int(parts[1].strip())
+        else:
+            raise Exception(f"Error while handling end chess game command: {message.content}")
+
+        # End chess game
+        if target_channel_id in self.active_chess_game:
+            player_id = self.active_chess_game[target_channel_id]["player_id"]
+            del self.active_chess_game[target_channel_id]
+            prompt = (
+                "At " + str(datetime.datetime.now()) + f", user with ID {message.author.id} and nickname {message.author.display_name} ended the chess game in channel {message.channel.id}\n"
+                f"System Instruction:\nIf the person who ended the chess game is your chess opponent. Say goodbye to them (make sure to call out for them, their user_id is {player_id}, call their nickname out loud by saying '<@{player_id}>').\n"
+                f"If the person who ended the chess game is someone else, notify your opponent (make sure to call out for them) and tell them who ended the chess game (make sure to mention both ID and nickname) before saying goodbye."
+            )
+            self.ensure_chat_session(target_channel_id)
+            response = await self.get_response(prompt, target_channel_id)
+            if target_channel_id == message.channel.id:
+                # Reply with bot's response if the command is in the same channel where the chess game is occurring
+                await message.channel.send(response)
+            else:
+                # Reply with normal notification in current channel and with bot's response in the channel where the chess game is occurring if the command is in different channel
+                await message.reply(f"Successfully ended chess game at {target_channel_id}")
+                chess_channel = self.discord_client.get_channel(target_channel_id)
+                if chess_channel:
+                    await chess_channel.send(response)
+                else:
+                    await message.reply(f"Unable to send end chess game notification to channel {target_channel_id}")
+            LogSystem().write("n",f"User with ID {message.author.id} and nickname {message.author.display_name} ended the chess game between {player_id} and {self.bot_name} in channel {target_channel_id}")
+        else:
+            await message.reply(f"Unable to find chess game occurring at channel {target_channel_id}")
 
     def __del__(self):
         try:
