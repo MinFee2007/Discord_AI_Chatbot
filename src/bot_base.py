@@ -458,20 +458,22 @@ class BaseBot:
     async def play_bot_turn(self, message:discord.Message, first_move:bool, user_move:str, user_comment:str|None):
         """Play the bot's turn"""
         chess_manager:ChessManager = self.active_chess_game[message.channel.id]["manager"]
-        bot_response:ChessResponse = await self.generate_chess_move(message.channel.id, message.author.id, message.author.display_name, first_move, user_move, user_comment)
-        bot_comment = bot_response.comment if bot_response.comment else "Your turn"
         bot_color = self.active_chess_game[message.channel.id]["bot_color"]
         try:
             # Bot makes the move
+            bot_response:ChessResponse = await self.generate_chess_move(message.channel.id, message.author.id, message.author.display_name, first_move, user_move, user_comment)
+            bot_comment = bot_response.comment if bot_response.comment else "Your turn"
             bot_move = chess_manager.make_move(bot_response.move)
-        except ValueError:
-            # Bot made an illegal move, rerun the move finding algorithm and get the best move
+        except Exception as e:
+            # Bot made an illegal move or got an error, rerun the move finding algorithm and get the best move
+            LogSystem().write("e",f"Error detected in chess game with {message.author.id} in {message.channel.id} when playing {self.bot_name}'s turn: {e}")
             fallback_moves = await asyncio.to_thread(
                 chess_manager.get_best_move,
-                time_limit_ns=100_000_000,
+                time_limit_ns=None,
                 top_k=1
             )
             bot_move:chess.Move = fallback_moves[0][0]
+            bot_comment = f"Error: {e}\nPlease keep playing, this doesn't happen all the time, I guess."
             chess_manager.board.push(bot_move)
 
         # Create the board image for the player
@@ -552,21 +554,24 @@ class BaseBot:
         """Handle user's chess turn, then automatically play the bot's turn right after with checking if the game is over"""
         # Extract move and comment from the message
         move_str, user_comment = self.parse_chess_turn_message(message.content, self.discord_client.user.id)
-        
+        chess_manager:ChessManager = self.active_chess_game[message.channel.id]["manager"]
+
+        # Validate move
         if not move_str:
             await message.reply("I don't think that is a legal move. Can you try again?")
             return
-        
-        chess_manager:ChessManager = self.active_chess_game[message.channel.id]["manager"]
         try:
             # Make the move
             chess_manager.make_move(move_str)
         except ValueError:
             await message.reply("I don't think that is a legal move. Can you try again?")
             return
-
+        
+        # Check if the game is over
         if await self.check_chess_over(message, False):
             return
+
+        # Bot's turn
         async with message.channel.typing():
             await self.play_bot_turn(message, False, move_str, user_comment)
             if await self.check_chess_over(message, True):
@@ -692,8 +697,8 @@ class GoogleBot(BaseBot):
                     config=response_config
                 )
                 break
-            except errors.APIError as e:
-                if e.code not in (503,429):
+            except (errors.APIError, ConnectionError, TimeoutError, OSError) as e:
+                if isinstance(e, errors.APIError) and e.code not in (503, 429):
                     raise Exception(f"Unable to get response from {self.bot_name}: {e}")
                 if attempt < max_retries:
                     LogSystem().write('w', f"Model is having issue responding: {e}\nRetrying (attempt {attempt+1}/{max_retries}) in {retry_delay}s...")
@@ -733,8 +738,8 @@ class GoogleBot(BaseBot):
                     config=config
                 )
                 return response.parsed
-            except errors.APIError as e:
-                if e.code not in (503, 429):
+            except (errors.APIError, ConnectionError, TimeoutError, OSError) as e:
+                if isinstance(e, errors.APIError) and e.code not in (503, 429):
                     raise Exception(f"Unable to extract weather request: {e}")
                 if attempt < max_retries:
                     LogSystem().write('w', f"Model is having issue extracting weather request: {e}\nRetrying (attempt {attempt+1}/{max_retries}) in {retry_delay}s...")
@@ -863,8 +868,8 @@ class GoogleBot(BaseBot):
                     config=config
                 )
                 return response.parsed
-            except errors.APIError as e:
-                if e.code not in (503, 429):
+            except (errors.APIError, ConnectionError, TimeoutError, OSError) as e:
+                if isinstance(e, errors.APIError) and e.code not in (503, 429):
                     raise Exception(f"Unable to extract board setup: {e}")
                 if attempt < max_retries:
                     LogSystem().write('w', f"Model is having issue extracting board setup: {e}\nRetrying (attempt {attempt+1}/{max_retries}) in {retry_delay}s...")
