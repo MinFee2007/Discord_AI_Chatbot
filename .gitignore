@@ -8,6 +8,9 @@ venv/
 # Chat history
 histories/
 
+# Permission
+permission/
+
 # Log files
 *.log
 
