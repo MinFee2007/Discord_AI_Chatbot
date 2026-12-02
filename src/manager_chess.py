@@ -104,7 +104,7 @@ class TTEntry:
 
 # Chess Manager
 class ChessManager:
-    def __init__(self, max_depth:int = 10, time_limit_ns:int = 800_000_000, max_qs_depth:int = 6):
+    def __init__(self, max_depth:int = 10, time_limit_ns:int = 1_000_000_000, max_qs_depth:int = 5):
         self.board = chess.Board()
         self.max_depth = max_depth
         self.time_limit_ns = time_limit_ns
@@ -153,7 +153,7 @@ class ChessManager:
         return self.board.is_stalemate()
 
     def get_outcome(self) -> chess.Outcome:
-        return self.board.outcome()
+        return self.board.outcome(claim_draw=True)
 
     def get_last_move(self, board:chess.Board|None=None) -> chess.Move:
         """Get the last move on the board"""

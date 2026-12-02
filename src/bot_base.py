@@ -32,9 +32,9 @@ class BaseBot:
         self.forbidden_channels:list[int] = []
         self.forbidden_users:list[int] = []
         self.active_chess_game:dict[int,dict] = {} # {channel_id:{"manager":ChessManager(), "player_id": int, "bot_color":chess.BLACK|chess.WHITE}}
-        self.default_chess_max_depth: int = 10
-        self.default_chess_time_limit_ns: int = 800_000_000
-        self.default_chess_max_qs_depth: int = 6
+        self.default_chess_max_depth: int = 20
+        self.default_chess_time_limit_ns: int = 10_00_000_000
+        self.default_chess_max_qs_depth: int = 10
         self.chess_manager_config = {} # {channel_id:{"max_depth":int,"time_limit_ns":int,"max_qs_depth":int}}
 
         # Configure intents and initialize the client as an instance attribute
@@ -358,8 +358,8 @@ class BaseBot:
         if not (1 <= max_depth <= 20):
             await message.reply("'max_depth' must be between 1 and 20.")
             invalid = True
-        if not (10_000_000 <= time_limit_ns <= 10_000_000_000):  # 10ms to 10s
-            await message.reply("'time_limit_ns' must be between 10,000,000 (0.01s) and 10,000,000,000 (10s).")
+        if not (1_000_000_000 <= time_limit_ns <= 10_000_000_000):  # 1s to 10s
+            await message.reply("'time_limit_ns' must be between 1,000,000,000 (1s) and 10,000,000,000 (10s).")
             invalid = True
         if not (3 <= max_qs_depth <= 10):
             await message.reply("'max_qs_depth' must be between 3 and 10.")
@@ -384,14 +384,14 @@ class BaseBot:
         channel_id = message.channel.id
         if channel_id in self.chess_manager_config:
             reply = (
-                "Chess manager configuration:\n"
+                "Chess engine configuration:\n"
                 f"- max_depth={self.chess_manager_config[channel_id]["max_depth"]}\n"
                 f"- time_limit_ns={self.chess_manager_config[channel_id]["time_limit_ns"]}\n"
                 f"- max_qs_depth={self.chess_manager_config[channel_id]["max_qs_depth"]}"
             )
         else:
             reply = (
-                "Chess manager configuration (have not been configured yet):\n"
+                "Chess engine configuration (have not been configured yet):\n"
                 f"- max_depth={self.default_chess_max_depth}\n"
                 f"- time_limit_ns={self.default_chess_time_limit_ns}\n"
                 f"- max_qs_depth={self.default_chess_max_qs_depth}"
@@ -422,43 +422,54 @@ class BaseBot:
         user_comment = match.group(2).strip() if match.group(2) else ""
         return move_str, user_comment
 
-    async def check_chess_over(self, message:discord.Message, bot_turn:bool) -> bool:
+    async def check_chess_over(self, message:discord.Message, bot_turn:bool, move_str:str|None=None, user_comment:str|None=None) -> bool:
         """Check if the chess game is over, and handle it (return True on game over, False on vice versa)"""
         chess_manager: ChessManager = self.active_chess_game[message.channel.id]["manager"]
         bot_color: chess.Color = self.active_chess_game[message.channel.id]["bot_color"]
         outcome: chess.Outcome = chess_manager.get_outcome()
-        if outcome:
-            last_move: chess.Move = chess_manager.get_last_move()
+        if not outcome:
+            # The game is still in progress
+            return False
+        # get_last_move
+        last_move: chess.Move = chess_manager.get_last_move()
+        # Create the board image if it's not bot turn since if it's the bot's turn, it would already have sent the board image from its last move
+        board_img = None
+        if not bot_turn:
             board_img_bytestream = await asyncio.to_thread(
                 chess_manager.render_board_image,
                 last_move=last_move,
                 flipped=True if bot_color==chess.WHITE else False
             )
             board_img = discord.File(fp=board_img_bytestream, filename="board.png")
-            if outcome.winner is None:
-                # Draw
-                LogSystem().write('n',f"The result of the chess game between {message.author.id} and {self.bot_name} in channel {message.channel.id} is a draw")
-                reply = await self.get_response("System Notification: This game of chess is a draw. Say something to your opponent.", message.channel.id)
-                await message.reply(reply, file=board_img)
-                del self.active_chess_game[message.channel.id]
-                return True
-            elif outcome.winner == bot_color:
-                # Winner is bot
-                LogSystem().write('n',f"The winner of the chess game between {message.author.id} and {self.bot_name} in channel {message.channel.id} is {self.bot_name}")
-                reply = await self.get_response("System Notification: You won the chess game. Say something to your opponent.", message.channel.id)
-                await message.reply(reply, file=board_img)
-                del self.active_chess_game[message.channel.id]
-                return True
-            else:
-                # Winner is user
-                LogSystem().write('n',f"The winner of the chess game between {message.author.id} and {self.bot_name} in channel {message.channel.id} is {message.author.id}")
-                reply = await self.get_response("System Notification: You lost the chess game. Say something to your opponent.", message.channel.id)
-                await message.reply(reply, file=board_img)
-                del self.active_chess_game[message.channel.id]
-                return True
+        # Create a user move notification if it's the user turn
+        user_move_notification = ""
+        if move_str:
+            comment_part = f"and said: {user_comment}" if user_comment else "without saying anything."
+            user_move_notification = f"At " + str(datetime.datetime.now()) + f", user with ID {message.author.id} and nickname {message.author.display_name} made a move ({move_str}) {comment_part}\n"
+        # Create a board state notification
+        board_state_notification = f"\nSystem Notification:\nHere's the state of the board based on Forsyth-Edwards Notation (FEN) format: {chess_manager.board_to_fen(None)}\n"
+
+        # 3 scenarios of a terminal chess state
+        if outcome.winner is None:
+            # Draw
+            LogSystem().write('n',f"The result of the chess game between {message.author.id} and {self.bot_name} in channel {message.channel.id} is a draw")
+            instruction = "System Instruction: This game of chess is a draw. Say something to your opponent."
+        elif outcome.winner == bot_color:
+            # Winner is bot
+            LogSystem().write('n',f"The winner of the chess game between {message.author.id} and {self.bot_name} in channel {message.channel.id} is {self.bot_name}")
+            instruction = "System Instruction: You won the chess game. Say something to your opponent."
         else:
-            # The game is still in progress
-            return False
+            # Winner is user
+            LogSystem().write('n',f"The winner of the chess game between {message.author.id} and {self.bot_name} in channel {message.channel.id} is {message.author.id}")
+            instruction = "System Instruction: You lost the chess game. Say something to your opponent."
+        
+        prompt = user_move_notification + board_state_notification + instruction
+        # Ensure chat session is created
+        self.ensure_chat_session(message.channel.id)
+        reply = await self.get_response(prompt, message.channel.id)
+        await message.reply(reply, file=board_img)
+        del self.active_chess_game[message.channel.id]
+        return True
 
     async def generate_chess_move(self, channel_id:int, user_id:int, user_nickname:str, first_move:bool, user_move:str, user_comment:str|None) -> ChessResponse:
         """Generate the bot move"""
@@ -609,7 +620,7 @@ class BaseBot:
             return
         
         # Check if the game is over
-        if await self.check_chess_over(message, False):
+        if await self.check_chess_over(message, False, move_str, user_comment):
             return
 
         # Bot's turn

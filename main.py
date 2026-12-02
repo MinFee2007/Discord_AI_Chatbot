@@ -8,4 +8,3 @@ if __name__=="__main__":
     manager = Manager()
     manager.add_bot("Alice",Alice())
     manager.run()
-    
