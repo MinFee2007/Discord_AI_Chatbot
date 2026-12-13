@@ -36,7 +36,7 @@ class Grok(GoogleBot):
 
         @self.discord_bot.event
         async def on_message(message: discord.Message):
-            if message.author == self.discord_bot.user:
+            if message.author == self.discord_bot.user or message.author.bot:
                 return
 
             elif self.discord_bot.user.mentioned_in(message):
