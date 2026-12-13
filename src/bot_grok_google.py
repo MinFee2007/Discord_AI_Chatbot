@@ -51,6 +51,8 @@ class Grok(GoogleBot):
                         target_channel_id = None
                         if arg.isdigit():
                             target_channel_id = int(parts[1].strip())
+                        elif arg == "này":
+                            target_channel_id = message.channel.id
                         else:
                             raise Exception("Không kiếm được ID kênh")
                         # Clear chat history
@@ -61,26 +63,7 @@ class Grok(GoogleBot):
                         LogSystem().write('n', f"User {message.author.name} cleared history for channel {target_channel_id}")
             
                     except Exception as e:
-                        await message.reply(ERROR_MSG)
-                        LogSystem().write('e', f"User {message.author.name} got an error while clearing history for channel {target_channel_id}: {e}")
-
-                elif message.content.startswith(f'<@{self.discord_bot.user.id}>, dọn kênh này') or message.content.startswith(f'<@!{self.discord_bot.user.id}>, dọn kênh này'):
-                    # Clear chat history at specific channel where the command is in
-                    if not await self.can_execute_action(message, "mod", False, INVALID_PERMISSION_MSG):
-                        return
-                    try:
-                        # Get channel id
-                        target_channel_id = message.channel.id
-            
-                        # Clear chat history
-                        self.clear_history_id(target_channel_id=target_channel_id)
-            
-                        # Notify
-                        await message.reply(f"Dọn xong rồi bri.")
-                        LogSystem().write('n', f"User {message.author.name} cleared history for channel {target_channel_id}")
-            
-                    except Exception as e:
-                        await message.reply(ERROR_MSG)
+                        await message.reply(f"{ERROR_MSG}: {e}")
                         LogSystem().write('e', f"User {message.author.name} got an error while clearing history for channel {target_channel_id}: {e}")
 
                 elif message.content.startswith(f'<@{self.discord_bot.user.id}>, dọn tất cả') or message.content.startswith(f'<@!{self.discord_bot.user.id}>, dọn tất cả'):
