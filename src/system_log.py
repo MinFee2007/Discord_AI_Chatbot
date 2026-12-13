@@ -16,10 +16,10 @@ class LogSystem:
         return cls.instance
     
     def clear(self):
-        open(LogSystem.log_file_path, 'w').close()
+        open(LogSystem.log_file_path, 'w', encoding="utf-8").close()
 
     def write(self, type:str, content:str):
-        with open(LogSystem.log_file_path,"a") as log:
+        with open(LogSystem.log_file_path, "a", encoding="utf-8") as log:
             msgtype = "Unknown message type"
             time = str(datetime.datetime.now())
             if type in LogSystem.msg_types:

@@ -5,18 +5,24 @@ Project_DiscordBot
 ├── permission/
      ├── bot_alice_forbidden_channel.txt
      ├── bot_alice_forbidden_user.txt
-     └── bot_alice_permission_cmd.txt
+     ├── bot_alice_permission_cmd.txt
+     ├── bot_grok_forbidden_channel.txt
+     ├── bot_grok_forbidden_cuser.txt
+     └── bot_grok_permission_cmd.txt
 ├── prompts/
-     └── bot_alice_sysprompt.txt
+     ├── bot_alice_sysprompt.txt
+     └── bot_grok_sysprompt.txt
 ├── src/
      ├── bot_alice_google.py
      ├── bot_alice_ollama.py
      ├── bot_base.py
-     ├── manager_chess.py
+     ├── bot_grok_google.py
      ├── manager.py
-     ├── output_chess.py
-     ├── output_weather.py
      └── system_log.py
+├── utility/
+     ├── manager_chess.py
+     ├── output_chess.py
+     └── output_weather.py
 ├── .env
 ├── .gitignore
 ├── bot.log

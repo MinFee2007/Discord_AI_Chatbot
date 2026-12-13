@@ -7,13 +7,15 @@ import requests
 import chess
 import re
 import random
+import aiohttp
+from discord.ext import commands
 from google import genai
 from google.genai import types, chats, errors
 
 from src.system_log import LogSystem
-from src.output_weather import WeatherRequest
-from src.output_chess import ChessGameSetup, ChessResponse
-from src.manager_chess import ChessManager
+from utility.output_weather import WeatherRequest
+from utility.output_chess import ChessGameSetup, ChessResponse
+from utility.manager_chess import ChessManager
 
 class BaseBot:
     def __init__(self, token_env_var=None, bot_name=None, model_name=None, history_filepath=None, prompt_filepath=None, permission_filepath=None, forbidden_channels_filepath=None, forbidden_users_filepath=None, message_limit=60):
@@ -38,27 +40,102 @@ class BaseBot:
         self.chess_manager_config = {} # {channel_id:{"max_depth":int,"time_limit_ns":int,"max_qs_depth":int}}
 
         # Configure intents and initialize the client as an instance attribute
-        intents = discord.Intents.default()
-        intents.message_content = True
-        self.discord_client = discord.Client(intents=intents)
+        self.intents = discord.Intents.default()
+        self.intents.message_content = True
+
+        # Can use either discord_client or discord_bot (commands.Bot is a subclass of discord.Client, which adds a built-in command framework for prefix commands, argument parsing, and cogs - modular plugins)
+        # self.discord_client = discord.Client(intents=self.intents)
+        self.discord_bot = commands.Bot(command_prefix="!", intents=self.intents)
         
         # Load previous chat history
         self.pull_history_file()
 
         # Get user(s) with command permission
-        with open(self.permission_filepath,"r") as file:
+        with open(self.permission_filepath,"r",encoding="utf-8") as file:
             for id in file:
                 self.bot_permission_users.append(int(id.strip()))
 
         # Get forbidden channels which the bot are not allowed to operate in
-        with open(self.forbidden_channels_filepath,"r") as file:
+        with open(self.forbidden_channels_filepath,"r",encoding="utf-8") as file:
             for id in file:
                 self.forbidden_channels.append(int(id.strip()))
 
         # Get forbidden user(s)
-        with open(self.forbidden_users_filepath,"r") as file:
+        with open(self.forbidden_users_filepath,"r",encoding="utf-8") as file:
             for id in file:
                 self.forbidden_users.append(int(id.strip()))
+
+    def check_admin_permission(self, author: discord.User | discord.Member):
+        if len(self.bot_permission_users) > 0 and (author.id == self.bot_permission_users[0]):
+            return True
+        return False
+
+    def check_mod_permission(self, author: discord.User | discord.Member):
+        if (author.id in self.bot_permission_users) and (author.id not in self.forbidden_users):
+            return True
+        return False
+
+    def check_normal_permission(self, author: discord.User | discord.Member):
+        if author.id in self.forbidden_users:
+            return False
+        return True
+
+    def check_channel_permission(self, channel: discord.TextChannel | discord.StageChannel | discord.VoiceChannel | discord.Thread | discord.DMChannel | discord.GroupChannel | discord.PartialMessageable):
+        if (channel.id in self.forbidden_channels):
+            return False
+        return True
+
+    async def can_execute_action(
+        self,
+        message: discord.Message|discord.Interaction,
+        role: str = "normal", # "admin" | "mod" | "normal"
+        check_sleep: bool = False,
+        deny_msg: str = "Access denied",
+        sleep_msg: str = "Bot is in sleep mode."
+    ) -> bool:
+        # discord.Message.author = discord.Interaction.user
+        author = message.author if isinstance(message,discord.Message) else message.user
+        # Check for forbidden channel/user
+        is_forbidden = (not self.check_normal_permission(author)) or (not self.check_channel_permission(message.channel))
+
+        # Check user permission
+        if role == "admin":
+            has_role = self.check_admin_permission(author)
+        elif role == "mod":
+            has_role = self.check_mod_permission(author)
+        else:
+            has_role = True
+
+        if not has_role or is_forbidden:
+            # The user doesn't have the role or is forbidden
+            if not is_forbidden:
+                if isinstance(message,discord.Message):
+                    await message.reply(deny_msg)
+                else:
+                    await message.response.send_message(deny_msg)
+            return False
+
+        # Check for sleeping mode
+        if check_sleep and self.is_sleeping:
+            if self.check_channel_permission(message.channel):
+                if isinstance(message,discord.Message):
+                    await message.reply(sleep_msg)
+                else:
+                    await message.response.send_message(sleep_msg)
+            return False
+        
+        return True
+
+    async def run(self):
+        if not self.token_env_var:
+            LogSystem().write('e', "Bot's token environment variable has not been initialized yet")
+            return
+        token = os.getenv(self.token_env_var)
+        if not token:
+            LogSystem().write('e', f"Unable to find environment variable {self.token_env_var}")
+            return
+        async with self.discord_bot:
+            await self.discord_bot.start(token)
 
     def push_history_file(self):
         if not self.history_filepath:
@@ -86,16 +163,6 @@ class BaseBot:
         else:
             LogSystem().write('e', "Unable to find history file")
             self.chat_history = {}
-
-    def run(self):
-        if not self.token_env_var:
-            LogSystem().write('e',"Bot's token environment variable has not been initialized yet")
-            return
-        token = os.getenv(self.token_env_var)
-        if token:
-            self.discord_client.run(token)
-        else:
-            LogSystem().write('e',f"Unable to find environment variable {self.token_env_var}")
 
     def clear_history_id(self,target_channel_id:int):
         """Clear chat history at specific channel id"""
@@ -126,7 +193,7 @@ class BaseBot:
         # Proccess abandoning channel
         if channel_id not in self.forbidden_channels:
             self.forbidden_channels.append(channel_id)
-            with open(self.forbidden_channels_filepath,"a") as file:
+            with open(self.forbidden_channels_filepath,"a",encoding="utf-8") as file:
                 file.write(f"{channel_id}\n")
 
     def unabandon_channel(self, message:discord.Message):
@@ -144,7 +211,7 @@ class BaseBot:
         # Proccess unabandoning channel
         if channel_id in self.forbidden_channels:
             self.forbidden_channels.remove(channel_id)
-            with open(self.forbidden_channels_filepath,"w") as file:
+            with open(self.forbidden_channels_filepath,"w",encoding="utf-8") as file:
                 for id in self.forbidden_channels:
                     file.write(f"{id}\n")
 
@@ -152,27 +219,27 @@ class BaseBot:
         """Add a user into forbidden users"""
         if user_id not in self.forbidden_users:
             self.forbidden_users.append(user_id)
-            with open(self.forbidden_users_filepath,"a") as file:
+            with open(self.forbidden_users_filepath,"a",encoding="utf-8") as file:
                 file.write(f"{user_id}\n")
 
     def unban_user(self, user_id:int):
         """Remove a user from forbidden users"""
         if user_id in self.forbidden_users:
             self.forbidden_users.remove(user_id)
-            with open(self.forbidden_users_filepath,"w") as file:
+            with open(self.forbidden_users_filepath,"w",encoding="utf-8") as file:
                 for id in self.forbidden_users:
                     file.write(f"{id}\n")
 
     def handle_user_message(self,message:discord.Message) -> str:
         """Handle user message"""
         # Replace the raw bot ping(s) with bot name call
-        user_message = message.content.replace(f'<@{self.discord_client.user.id}>', self.bot_name).replace(f'<@!{self.discord_client.user.id}>', self.bot_name)
+        user_message = message.content.replace(f'<@{self.discord_bot.user.id}>', self.bot_name).replace(f'<@!{self.discord_bot.user.id}>', self.bot_name)
         if not user_message:
             raise Exception(f"Trouble with handling user's message")
 
         # Replace the raw user ping(s) with name call
         for member in message.mentions:
-            if member.id == self.discord_client.user.id:
+            if member.id == self.discord_bot.user.id:
                 continue
             user_message = user_message.replace(f"<@{member.id}>",f"{member.display_name}").replace(f"<@!{member.id}>",f"{member.display_name}")
 
@@ -183,7 +250,7 @@ class BaseBot:
         if channel_id not in self.chat_history:
             self.chat_history[channel_id] = []
 
-    async def get_response(self, user_prompt: str, channel_id: int):
+    async def get_response(self,prompt:str,channel_id:int=0,response_config:types.GenerateContentConfig|None=None,use_current_chat_session=False):
         """Send a prompt to the model and get response"""
         pass
 
@@ -235,7 +302,7 @@ class BaseBot:
 
         async with message.channel.typing():
             # Send a prompt to the model and get response
-            reply = await self.get_response(user_prompt=user_prompt, channel_id=channel_id)
+            reply = await self.get_response(prompt=user_prompt, channel_id=channel_id, use_current_chat_session=True)
             
             # Format the response
             formatted_reply = "At " + str(datetime.datetime.now()) + f", assistant {self.bot_name} said: " + reply
@@ -270,12 +337,22 @@ class BaseBot:
 
         async with message.channel.typing():
             # Extract destinations and days without polluting chat history
-            weather_request: WeatherRequest = await self.extract_weather_request(user_prompt=user_prompt)
+            extraction_prompt = (
+                f"{user_prompt}\n\n"
+                "Analyze the user's message above and extract the requested real-world destinations "
+                "and number of forecast days (0 for current weather only, up to 3 days ahead). "
+                "If the user is not actually asking for a weather report or forecast, return empty lists."
+            )
+            config = types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=WeatherRequest
+            )
+            weather_request: WeatherRequest = await self.get_response(extraction_prompt, channel_id, config, False)
             reply = None
 
             # Case where the user did not ask for weather information
             if not weather_request or len(weather_request.destinations) == 0:
-                reply = await self.get_response(user_prompt=user_prompt, channel_id=channel_id)
+                reply = await self.get_response(prompt=user_prompt, channel_id=channel_id, use_current_chat_session=True)
 
             # Case where the user did ask for weather information
             else:
@@ -299,7 +376,7 @@ class BaseBot:
                         f"Apologize politely in character as {self.bot_name} and ask them to double-check the location name."
                     )
                 # Send prompt to model and get response based on system instruction
-                reply = await self.get_response(user_prompt=final_prompt, channel_id=channel_id)
+                reply = await self.get_response(prompt=final_prompt, channel_id=channel_id, use_current_chat_session=True)
 
             # Log, save history, reply
             formatted_reply = f"At {datetime.datetime.now()}, assistant {self.bot_name} said: {reply}"
@@ -312,7 +389,7 @@ class BaseBot:
 
     async def set_chess_manager_config(self, message:discord.Message):
         """Configure chess setting"""
-        bot_id = self.discord_client.user.id
+        bot_id = self.discord_bot.user.id
         cleaned = (
             message.content
             .replace(f"<@{bot_id}>", "")
@@ -464,17 +541,13 @@ class BaseBot:
             instruction = "System Instruction: You lost the chess game. Say something to your opponent."
         
         prompt = user_move_notification + board_state_notification + instruction
-        # Ensure chat session is created
-        self.ensure_chat_session(message.channel.id)
-        reply = await self.get_response(prompt, message.channel.id)
+        reply = await self.get_response(prompt, message.channel.id, use_current_chat_session=True)
         await message.reply(reply, file=board_img)
         del self.active_chess_game[message.channel.id]
         return True
 
     async def generate_chess_move(self, channel_id:int, user_id:int, user_nickname:str, first_move:bool, user_move:str, user_comment:str|None) -> ChessResponse:
         """Generate the bot move"""
-        # Ensure chat session is existed
-        self.ensure_chat_session(channel_id)
         # Get chess manager of the channel
         chess_manager: ChessManager = self.active_chess_game[channel_id]["manager"]
         # Bot side
@@ -505,7 +578,7 @@ class BaseBot:
             response_mime_type="application/json",
             response_schema=ChessResponse
         )
-        return await self.get_response(prompt, channel_id, config)
+        return await self.get_response(prompt, channel_id, response_config = config, use_current_chat_session = True)
 
     async def play_bot_turn(self, message:discord.Message, first_move:bool, user_move:str, user_comment:str|None):
         """Play the bot's turn"""
@@ -542,9 +615,15 @@ class BaseBot:
     async def start_chess(self, message:discord.Message):
         """Start a chess game with a player"""
         LogSystem().write('n',f"User with ID {message.author.id} and nickname {message.author.name} started a chess game with {self.bot_name} in channel {message.channel.id}")
-        
-        # Build the starting setup
-        game_setup:ChessGameSetup = await self.build_initial_chess_setup(message=message)
+
+        # Build the starting setup of a chess game based on user's message
+        prompt = str(f"{message.content}\n\n"
+                    f"Analyze this text and determine the starting setup for the chess game.")
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ChessGameSetup
+        )
+        game_setup:ChessGameSetup = await self.get_response(prompt, message.channel.id, config, False)
         # First side to get first move
         first_color = game_setup.board_setup.split(" ")[1]
         # Give the first turn to a random side if it has not been given yet
@@ -593,7 +672,7 @@ class BaseBot:
                 self.ensure_chat_session(message.channel.id)
                 comment_part = self.handle_user_message(message)
                 prompt = "At " + str(datetime.datetime.now()) + f", user with ID {message.author.id} and nickname {message.author.display_name} invited you to play a chess game and said: {comment_part}"
-                bot_response = await self.get_response(prompt, message.channel.id)
+                bot_response = await self.get_response(prompt, message.channel.id, use_current_chat_session=True)
                 board_img_bytestream = await asyncio.to_thread(
                     chess_manager.render_board_image,
                     None,
@@ -605,7 +684,7 @@ class BaseBot:
     async def play_chess_turn(self, message:discord.Message):
         """Handle user's chess turn, then automatically play the bot's turn right after with checking if the game is over"""
         # Extract move and comment from the message
-        move_str, user_comment = self.parse_chess_turn_message(message.content, self.discord_client.user.id)
+        move_str, user_comment = self.parse_chess_turn_message(message.content, self.discord_bot.user.id)
         chess_manager:ChessManager = self.active_chess_game[message.channel.id]["manager"]
 
         # Validate move
@@ -633,7 +712,7 @@ class BaseBot:
         """Handle user's surrender in chess"""
         self.ensure_chat_session(message.channel.id)
         del self.active_chess_game[message.channel.id]
-        reply = await self.get_response(f"System Notification: Your opponent {message.author.display_name} surrendered the chess game. Say something to them.", message.channel.id)
+        reply = await self.get_response(f"System Notification: Your opponent {message.author.display_name} surrendered the chess game. Say something to them.", message.channel.id, use_current_chat_session=True)
         await self.send_reply(message, reply)
 
     async def show_board(self, message:discord.Message):
@@ -671,15 +750,14 @@ class BaseBot:
                 f"System Instruction:\nIf the person who ended the chess game is your chess opponent. Say goodbye to them (make sure to call out for them, their user_id is {player_id}, call their nickname out loud by saying '<@{player_id}>').\n"
                 f"If the person who ended the chess game is someone else, notify your opponent (make sure to call out for them) and tell them who ended the chess game (make sure to mention both ID and nickname) before saying goodbye."
             )
-            self.ensure_chat_session(target_channel_id)
-            response = await self.get_response(prompt, target_channel_id)
+            response = await self.get_response(prompt, target_channel_id, use_current_chat_session=True)
             if target_channel_id == message.channel.id:
                 # Reply with bot's response if the command is in the same channel where the chess game is occurring
                 await message.channel.send(response)
             else:
                 # Reply with normal notification in current channel and with bot's response in the channel where the chess game is occurring if the command is in different channel
                 await message.reply(f"Successfully ended chess game at {target_channel_id}")
-                chess_channel = self.discord_client.get_channel(target_channel_id)
+                chess_channel = self.discord_bot.get_channel(target_channel_id)
                 if chess_channel:
                     await chess_channel.send(response)
                 else:
@@ -687,6 +765,204 @@ class BaseBot:
             LogSystem().write("n",f"User with ID {message.author.id} and nickname {message.author.display_name} ended the chess game between {player_id} and {self.bot_name} in channel {target_channel_id}")
         else:
             await message.reply(f"Unable to find chess game occurring at channel {target_channel_id}")
+
+    def parse_search_x_message(self, raw_content: str, bot_id: int) -> list[str] | None:
+        """
+        Seperate 3 search prompts following syntax:
+        <@bot>, search X:
+        <search_prompt1>
+        <search_prompt2>
+        <search_prompt3>
+        Return None if syntax is wrong or no search prompt
+        """
+        cleaned = (
+            raw_content
+            .replace(f"<@{bot_id}>", "")
+            .replace(f"<@!{bot_id}>", "")
+            .lstrip(", \t")
+            .strip()
+        )
+        lines = cleaned.splitlines()
+        if not lines:
+            return None
+
+        LogSystem().write("n", f"cleaned={cleaned!r} | lines={lines!r}")
+
+        first_line = lines[0].strip()
+        if not re.match(r"^search\s+X\s*:$", first_line, flags=re.IGNORECASE):
+            LogSystem().write("e", "Error parsing 1")
+            return None
+
+        prompts = [line.strip() for line in lines[1:] if line.strip()]
+        if not prompts:
+            LogSystem().write("e", "Error parsing 2")
+            return None
+
+        return prompts[:3]
+
+    async def call_x_crawler_actor(self, search_prompts: list[str], poll_interval: float=5.0, max_wait_seconds: float=600.0, on_progress=None) -> list[dict]:
+        """Start Apify Actor run asynchronously, poll until finished, and fetch dataset items"""
+        apify_token = os.getenv("APIFY_TOKEN")
+        apify_actor_id = os.getenv("APIFY_ACTOR_ID")
+        if not apify_token or not apify_actor_id:
+            raise RuntimeError("Missing APIFY_TOKEN or APIFY_ACTOR_ID in environment variables")
+
+        # Define Apify API POST request to start the Actor's crawling process
+        start_url = f"https://api.apify.com/v2/acts/{apify_actor_id}/runs"
+        params = {"token": apify_token}
+        payload = {"search_prompts": search_prompts[:3]}
+
+        # Set up aiohttp client
+        req_timeout = aiohttp.ClientTimeout(total=30)
+        loop = asyncio.get_running_loop()
+        start_time = loop.time()
+        deadline = start_time + max_wait_seconds
+
+        # Start the process of interacting with Apify Actor
+        async with aiohttp.ClientSession(timeout=req_timeout) as session:
+            # Call to start Actor via HTTP POST request
+            async with session.post(start_url, params=params, json=payload) as resp:
+                if resp.status not in (200, 201):
+                    err_text = await resp.text()
+                    raise RuntimeError(f"Failed to start Apify Actor ({resp.status}): {err_text}")
+                start_json: dict = await resp.json()
+
+            # Get the current run ID and dataset ID to check for run status
+            run_data = start_json.get("data") or {}
+            run_id = run_data.get("id")
+            dataset_id = run_data.get("defaultDatasetId")
+            if not run_id or not dataset_id:
+                raise RuntimeError(f"Invalid Apify run response: {start_json}")
+
+            # on_progress shall be a function object that would be used for notifying about the crawling process in Discord
+            # Initial call to notify the start of the crawling process
+            if callable(on_progress):
+                await on_progress("RUNNING", 0, run_id)
+
+            # Update Apify Actor status while running
+            status_url = f"https://api.apify.com/v2/actor-runs/{run_id}"
+            while True:
+                if loop.time() >= deadline:
+                    raise TimeoutError(f"Apify Actor run {run_id} exceeded max wait time ({max_wait_seconds}s)")
+
+                await asyncio.sleep(poll_interval)
+                # Get status via HTTP GET request
+                async with session.get(status_url, params=params) as resp:
+                    if resp.status != 200:
+                        err_text = await resp.text()
+                        raise RuntimeError(f"Failed to poll Apify run {run_id} ({resp.status}): {err_text}")
+                    status_json: dict = await resp.json()
+                # Get run status
+                run_info = status_json.get("data") or {}
+                status = run_info.get("status")
+                # Get elapsed time since the start of the process
+                elapsed = int(loop.time() - start_time)
+
+                if status == "SUCCEEDED":
+                    if callable(on_progress):
+                        await on_progress("SUCCEEDED", elapsed, run_id)
+                    break
+                if status in ("FAILED", "ABORTED", "TIMED-OUT", "TIMING-OUT"):
+                    raise RuntimeError(f"Apify Actor run {run_id} ended with status: {status}")
+
+                if callable(on_progress):
+                    await on_progress(status or "RUNNING", elapsed, run_id)
+
+            # Get and return crawl result
+            dataset_url = f"https://api.apify.com/v2/datasets/{dataset_id}/items"
+            # Get crawl result through HTTP GET request
+            async with session.get(dataset_url, params={"token": apify_token}) as resp:
+                if resp.status != 200:
+                    err_text = await resp.text()
+                    raise RuntimeError(f"Failed to fetch Apify dataset {dataset_id} ({resp.status}): {err_text}")
+                items = await resp.json()
+                return items if isinstance(items, list) else []
+
+    def _flatten_x_dataset_items(self, items: list[dict], requested_prompts: list[str]) -> dict[str, list[dict]]:
+        """Format output from Actor.push_data(crawl_data) to {prompt: [posts]}"""
+        grouped: dict[str, list[dict]] = {p: [] for p in requested_prompts}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            for prompt_key, posts in item.items():
+                if not isinstance(posts, list):
+                    continue
+                if prompt_key not in grouped:
+                    grouped[prompt_key] = []
+                grouped[prompt_key].extend(p for p in posts if isinstance(p, dict))
+        return grouped
+
+    def format_x_search_results(self, grouped_posts: dict[str, list[dict]]) -> str:
+        """Format the result {prompt: [posts]} into Discord text"""
+        search_count = 1
+        reply = ""
+        for search_prompt, posts in grouped_posts.items():
+            reply += f"# SEARCH PROMPT NO.{search_count}: {search_prompt}\n"
+            post_count = 1
+            for post in posts:
+                reply += f"## Post no.{post_count}:\n"
+                reply += f"-> Post time: {post["post_time"]} ({post["time_of_posting"]})\n"
+                reply += f"-> Post text: {post["text"]}\n"
+                reply += f"-> Post author: [**{post["author_name"]}**]({post["author_link"]})\n"
+                reply += f"-> Post link: [**Click here**]({post["link"]})\n"
+                post_count += 1
+            reply += "\n"
+            search_count += 1
+        return reply
+
+    async def search_x(self, message: discord.Message):
+        """Search for posts on X via Apify Actor and reply on Discord"""
+        LogSystem().write("n", f"raw={message.content!r}")
+        search_prompts = self.parse_search_x_message(message.content, self.discord_bot.user.id)
+        if not search_prompts:
+            await message.reply(
+                "The command syntax is wrong, here's the command syntax:\n"
+                f"`@{self.bot_name}, search X:`\n"
+                "`<search_prompt1>`\n"
+                "`<search_prompt2>` *(Maximum 3 search prompts)*"
+            )
+            return
+
+        # Initial status
+        status_msg = await message.reply(
+            f"Searching X for {len(search_prompts)} prompt(s)... starting Apify Actor."
+        )
+
+        # Elapsed time since the last status update notification
+        last_edit_elapsed = -30
+
+        # This is the on_progress function object which would be called in self.call_x_crawler_actor()
+        async def update_status(state: str, elapsed: int, run_id: str):
+            # Calling this variable from out of scope
+            nonlocal last_edit_elapsed
+            # Update every ~15s (or when the crawling process is done) to avoid rate limit
+            if state != "SUCCEEDED" and (elapsed - last_edit_elapsed) < 30:
+                # Not time to notify yet so return
+                return
+            last_edit_elapsed = elapsed
+            try:
+                if state == "SUCCEEDED":
+                    await status_msg.edit(content=f"X search finished in {elapsed}s. Formatting results...")
+                else:
+                    await status_msg.edit(
+                        content=f"Searching X ({state})... elapsed: {elapsed}s (Run `{run_id}`)"
+                    )
+            except Exception:
+                pass
+
+        # Overall crawling process
+        async with message.channel.typing():
+            # Call for Actor
+            raw_items = await self.call_x_crawler_actor(search_prompts, on_progress=update_status)
+            grouped_posts = self._flatten_x_dataset_items(raw_items, search_prompts)
+            reply = self.format_x_search_results(grouped_posts)
+        # Delete the status message after the process is done
+        try:
+            await status_msg.delete()
+        except Exception:
+            pass
+        # Send the result
+        await self.send_reply(message=message, text=reply)
 
     def __del__(self):
         try:
@@ -719,7 +995,7 @@ class GoogleBot(BaseBot):
         )
         self.genai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         self.config = None
-        with open(self.prompt_filepath,'r') as file:
+        with open(self.prompt_filepath,'r', encoding="utf-8") as file:
             sysprompt = file.read()
             self.config = types.GenerateContentConfig(
                 system_instruction=sysprompt,
@@ -768,10 +1044,12 @@ class GoogleBot(BaseBot):
                 history=formatted_history if formatted_history else None
             )
 
-    async def get_response(self,user_prompt:str,channel_id:int,response_config:types.GenerateContentConfig|None=None):
+    async def get_response(self,prompt:str, channel_id:int=0, response_config:types.GenerateContentConfig|None=None, use_current_chat_session=False):
         """Send a prompt to the model and get response"""
         # Get chat session based on channel id
-        chat_session = self.chats[channel_id]
+        if use_current_chat_session:
+            self.ensure_chat_session(channel_id)
+            chat_session = self.chats[channel_id]
 
         # Retry mechanism config
         attempt = 0
@@ -782,11 +1060,19 @@ class GoogleBot(BaseBot):
         # Generate a response in another thread with a retry mechanism
         while attempt <= max_retries:
             try:
-                response = await asyncio.to_thread(
-                    chat_session.send_message,
-                    message=user_prompt,
-                    config=response_config
-                )
+                if use_current_chat_session:
+                    response = await asyncio.to_thread(
+                        chat_session.send_message,
+                        message=prompt,
+                        config=response_config
+                    )
+                else:
+                    response = await asyncio.to_thread(
+                        self.genai_client.models.generate_content,
+                        model=self.model_name,
+                        contents=prompt,
+                        config=response_config
+                    )
                 break
             except (errors.APIError, ConnectionError, TimeoutError, OSError) as e:
                 if isinstance(e, errors.APIError) and e.code not in (503, 429):
@@ -802,43 +1088,6 @@ class GoogleBot(BaseBot):
         if response_config:
             return response.parsed
         return response.text
-
-    async def extract_weather_request(self, user_prompt: str) -> WeatherRequest:
-        """Extract structured WeatherRequest independently without polluting chat history"""
-        extraction_prompt = (
-            f"{user_prompt}\n\n"
-            "Analyze the user's message above and extract the requested real-world destinations "
-            "and number of forecast days (0 for current weather only, up to 3 days ahead). "
-            "If the user is not actually asking for a weather report or forecast, return empty lists."
-        )
-        config = types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=WeatherRequest
-        )
-
-        attempt = 0
-        max_retries = 3
-        retry_delay = 2
-
-        while attempt <= max_retries:
-            try:
-                response = await asyncio.to_thread(
-                    self.genai_client.models.generate_content,
-                    model=self.model_name,
-                    contents=extraction_prompt,
-                    config=config
-                )
-                return response.parsed
-            except (errors.APIError, ConnectionError, TimeoutError, OSError) as e:
-                if isinstance(e, errors.APIError) and e.code not in (503, 429):
-                    raise Exception(f"Unable to extract weather request: {e}")
-                if attempt < max_retries:
-                    LogSystem().write('w', f"Model is having issue extracting weather request: {e}\nRetrying (attempt {attempt+1}/{max_retries}) in {retry_delay}s...")
-                    await asyncio.sleep(retry_delay)
-                    attempt += 1
-                    retry_delay *= 2
-                else:
-                    raise Exception(f"Timeout while extracting weather request: {e}")
 
     async def get_weather(self, weather_request:WeatherRequest):
         """Fetch and parse weather information from WeatherAPI"""
@@ -937,35 +1186,3 @@ class GoogleBot(BaseBot):
                         raise Exception(f"Failed to get weather info for {destination} after retries: {e}")
 
         return weather_info
-
-    async def build_initial_chess_setup(self, message:discord.Message):
-        """Build the starting setup of a chess game based on user's message"""
-        prompt = str(f"{message.content}\n\n"
-                     f"Analyze this text and determine the starting setup for the chess game.")
-        config = types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=ChessGameSetup
-        )
-        attempt = 0
-        max_retries = 3
-        retry_delay = 2
-
-        while attempt <= max_retries:
-            try:
-                response = await asyncio.to_thread(
-                    self.genai_client.models.generate_content,
-                    model=self.model_name,
-                    contents=prompt,
-                    config=config
-                )
-                return response.parsed
-            except (errors.APIError, ConnectionError, TimeoutError, OSError) as e:
-                if isinstance(e, errors.APIError) and e.code not in (503, 429):
-                    raise Exception(f"Unable to extract board setup: {e}")
-                if attempt < max_retries:
-                    LogSystem().write('w', f"Model is having issue extracting board setup: {e}\nRetrying (attempt {attempt+1}/{max_retries}) in {retry_delay}s...")
-                    await asyncio.sleep(retry_delay)
-                    attempt += 1
-                    retry_delay *= 2
-                else:
-                    raise Exception(f"Timeout while extracting board setup: {e}")

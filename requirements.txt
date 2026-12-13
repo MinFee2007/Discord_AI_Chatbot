@@ -5,3 +5,4 @@ requests
 pydantic
 chess
 cairosvg
+apify>=2.0.0

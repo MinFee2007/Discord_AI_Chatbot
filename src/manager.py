@@ -1,3 +1,5 @@
+import sys
+import asyncio
 from src.bot_base import BaseBot
 from src.system_log import LogSystem
 
@@ -12,9 +14,14 @@ class Manager:
         if self.bots.get(bot_name) != None:
             self.bots.pop(bot_name)
 
-    def run(self):
+    async def run_all(self):
         LogSystem().clear()
-
+        tasks = []
         for bot_name, bot_instance in self.bots.items():
-            LogSystem().write('n',f"Bot {bot_name} is starting")
-            bot_instance.run()
+            LogSystem().write('n', f"Bot {bot_name} is starting")
+            tasks.append(bot_instance.run())
+        if tasks:
+            await asyncio.gather(*tasks)
+
+    def run(self):
+        asyncio.run(self.run_all())
