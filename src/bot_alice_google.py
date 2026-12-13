@@ -28,7 +28,7 @@ class Alice(GoogleBot):
 
         @self.discord_bot.event
         async def on_message(message:discord.Message):
-            if message.author == self.discord_bot.user:
+            if message.author == self.discord_bot.user or message.author.bot:
                 return
 
             if message.content.startswith(f'Where is Alice?'):
