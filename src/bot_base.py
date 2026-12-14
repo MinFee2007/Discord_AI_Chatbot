@@ -178,39 +178,17 @@ class BaseBot:
         self.chat_history.clear()
         self.push_history_file()
 
-    def abandon_channel(self, message:discord.Message):
+    def abandon_channel(self, target_channel_id: str):
         """Add a channel into forbidden channels"""
-        # Get target channel id
-        channel_id = None
-        parts = message.content.split("in ",1)
-        arg = parts[1].strip() if len(parts) > 1 else ""
-        if arg == 'here':
-            channel_id = message.channel.id
-        elif arg.isdigit():
-            channel_id = int(arg)
-        else:
-            raise Exception(f"Unable to find channel ID from message: {message.content}")
-        # Proccess abandoning channel
-        if channel_id not in self.forbidden_channels:
-            self.forbidden_channels.append(channel_id)
+        if target_channel_id not in self.forbidden_channels:
+            self.forbidden_channels.append(target_channel_id)
             with open(self.forbidden_channels_filepath,"a",encoding="utf-8") as file:
-                file.write(f"{channel_id}\n")
+                file.write(f"{target_channel_id}\n")
 
-    def unabandon_channel(self, message:discord.Message):
+    def unabandon_channel(self, target_channel_id: str):
         """Remove a channel from forbidden channels"""
-        # Get target channel id
-        channel_id = None
-        parts = message.content.split("in ",1)
-        arg = parts[1].strip() if len(parts) > 1 else ""
-        if arg == 'here':
-            channel_id = message.channel.id
-        elif arg.isdigit():
-            channel_id = int(arg)
-        else:
-            raise Exception(f"Unable to find channel ID from message: {message.content}")
-        # Proccess unabandoning channel
-        if channel_id in self.forbidden_channels:
-            self.forbidden_channels.remove(channel_id)
+        if target_channel_id in self.forbidden_channels:
+            self.forbidden_channels.remove(target_channel_id)
             with open(self.forbidden_channels_filepath,"w",encoding="utf-8") as file:
                 for id in self.forbidden_channels:
                     file.write(f"{id}\n")
@@ -387,78 +365,23 @@ class BaseBot:
 
             await self.send_reply(message=message,text=reply)
 
-    async def set_chess_manager_config(self, message:discord.Message):
+    async def set_chess_manager_config(self, channel_id: str, max_depth: int, time_limit_ns: int, max_qs_depth: int):
         """Configure chess setting"""
-        bot_id = self.discord_bot.user.id
-        cleaned = (
-            message.content
-            .replace(f"<@{bot_id}>", "")
-            .replace(f"<@!{bot_id}>", "")
-            .lstrip(", ")
-        )
-        match = re.match(r"^config\s+chess\s+(.+)$", cleaned, flags=re.IGNORECASE)
-        if not match:
-            await message.reply("Invalid syntax. Use: 'config chess <max_depth> <time_limit_ns>' or 'config chess default'.")
-            return
-        
-        args_str = match.group(1)
-
-        if args_str.lower() == "default":
-            self.chess_manager_config[message.channel.id] = {
-                "max_depth": self.default_chess_max_depth,
-                "time_limit_ns": self.default_chess_time_limit_ns,
-                "max_qs_depth": self.default_chess_max_qs_depth
-            }
-            if message.channel.id in self.active_chess_game:
-                manager:ChessManager = self.active_chess_game[message.channel.id]["manager"]
-                manager.max_depth = self.default_chess_max_depth
-                manager.time_limit_ns = self.default_chess_time_limit_ns
-            reply = (
-                f"Chess engine configuration reset to default:\n"
-                f"- max_depth={self.default_chess_max_depth}\n"
-                f"- time_limit_ns={self.default_chess_time_limit_ns}\n"
-                f"- max_qs_depth={self.default_chess_max_qs_depth}"
-            )
-            await message.reply(reply)
-            return
-
-        parts = args_str.split(" ")
-        if len(parts) != 3 or not (parts[0].isdigit() and parts[1].isdigit() and parts[2].isdigit()):
-            await message.reply("Please provide three positive integers for '<max_depth>' and '<time_limit_ns>' and '<max_qs_depth>', or 'default'.")
-            return
-
-        max_depth = int(parts[0])
-        time_limit_ns = int(parts[1])
-        max_qs_depth = int(parts[2])
-        invalid = False
-
         if not (1 <= max_depth <= 20):
-            await message.reply("'max_depth' must be between 1 and 20.")
-            invalid = True
+            raise Exception("'max_depth' must be between 1 and 20.")
         if not (1_000_000_000 <= time_limit_ns <= 10_000_000_000):  # 1s to 10s
-            await message.reply("'time_limit_ns' must be between 1,000,000,000 (1s) and 10,000,000,000 (10s).")
-            invalid = True
+            raise Exception("'time_limit_ns' must be between 1,000,000,000 (1s) and 10,000,000,000 (10s).")
         if not (3 <= max_qs_depth <= 10):
-            await message.reply("'max_qs_depth' must be between 3 and 10.")
-            invalid = True
-        if invalid: return
+            await Exception("'max_qs_depth' must be between 3 and 10.")
 
-        self.chess_manager_config[message.channel.id] = {
+        self.chess_manager_config[channel_id] = {
             "max_depth": max_depth,
             "time_limit_ns": time_limit_ns,
             "max_qs_depth": max_qs_depth
         }
-        reply = (
-            f"Chess engine configuration is set:\n"
-            f"- max_depth={max_depth}\n"
-            f"- time_limit_ns={time_limit_ns}\n"
-            f"- max_qs_depth={max_qs_depth}"
-        )
-        await message.reply(reply)
 
-    async def show_chess_manager_config(self, message:discord.Message):
+    async def show_chess_manager_config(self, channel_id):
         """Show chess engine configuration"""
-        channel_id = message.channel.id
         if channel_id in self.chess_manager_config:
             reply = (
                 "Chess engine configuration:\n"
@@ -473,7 +396,7 @@ class BaseBot:
                 f"- time_limit_ns={self.default_chess_time_limit_ns}\n"
                 f"- max_qs_depth={self.default_chess_max_qs_depth}"
             )
-        await message.reply(reply)
+        return reply
 
     def parse_chess_turn_message(self, raw_content: str, bot_id: int) -> tuple[str | None, str]:
         """
@@ -892,23 +815,42 @@ class BaseBot:
                 grouped[prompt_key].extend(p for p in posts if isinstance(p, dict))
         return grouped
 
-    def format_x_search_results(self, grouped_posts: dict[str, list[dict]]) -> str:
-        """Format the result {prompt: [posts]} into Discord text"""
+    def format_x_search_results(self, grouped_posts) -> dict[str:list[discord.Embed]]:
+        """Format the result {prompt: [posts]} into Discord embeds"""
+        formatted_result: dict[str:list[discord.Embed]] = {}
         search_count = 1
-        reply = ""
         for search_prompt, posts in grouped_posts.items():
-            reply += f"# SEARCH PROMPT NO.{search_count}: {search_prompt}\n"
             post_count = 1
+            embeds:list[discord.Embed] = []
             for post in posts:
-                reply += f"## Post no.{post_count}:\n"
-                reply += f"-> Post time: {post["post_time"]} ({post["time_of_posting"]})\n"
-                reply += f"-> Post text: {post["text"]}\n"
-                reply += f"-> Post author: [**{post["author_name"]}**]({post["author_link"]})\n"
-                reply += f"-> Post link: [**Click here**]({post["link"]})\n"
+                embed = discord.Embed(color=discord.Color.dark_red(), title=f"Post no. {post_count}:")
+                embed.add_field(name="Post time", value=f"{post["post_time"]} (post in {post["time_of_posting"]})", inline=False)
+                embed.add_field(name="Content", value=f"{post["text"]}", inline=False)
+                embed.add_field(name="Author", value=f"[**{post["author_name"]}**]({post["author_link"]})")
+                embed.add_field(name="Link", value=f"[**Click here**]({post["link"]})")
+                embeds.append(embed)
                 post_count += 1
-            reply += "\n"
+            formatted_result[search_prompt] = embeds
             search_count += 1
-        return reply
+        return formatted_result
+    
+    # def format_x_search_results(self, grouped_posts: dict[str, list[dict]]) -> str:
+    #     """Format the result {prompt: [posts]} into Discord text"""
+    #     search_count = 1
+    #     reply = ""
+    #     for search_prompt, posts in grouped_posts.items():
+    #         reply += f"# SEARCH PROMPT NO.{search_count}: {search_prompt}\n"
+    #         post_count = 1
+    #         for post in posts:
+    #             reply += f"## Post no.{post_count}:\n"
+    #             reply += f"-> Post time: {post["post_time"]} ({post["time_of_posting"]})\n"
+    #             reply += f"-> Post text: {post["text"]}\n"
+    #             reply += f"-> Post author: [**{post["author_name"]}**]({post["author_link"]})\n"
+    #             reply += f"-> Post link: [**Click here**]({post["link"]})\n"
+    #             post_count += 1
+    #         reply += "\n"
+    #         search_count += 1
+    #     return reply
 
     async def search_x(self, message: discord.Message):
         """Search for posts on X via Apify Actor and reply on Discord"""
