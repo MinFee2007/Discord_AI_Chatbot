@@ -30,9 +30,9 @@ class Grok(GoogleBot):
             # Sync slash commands with Discord
             try:
                 synced = await self.discord_bot.tree.sync()
-                print(f"Synced {len(synced)} slash command(s)")
+                print(f"Synced {len(synced)} slash command(s) for {self.bot_name}")
             except Exception as e:
-                print(f"Failed to sync commands: {e}")
+                print(f"Failed to sync commands for {self.bot_name}: {e}")
 
         @self.discord_bot.event
         async def on_message(message: discord.Message):
@@ -40,88 +40,26 @@ class Grok(GoogleBot):
                 return
 
             elif self.discord_bot.user.mentioned_in(message):
-                if message.content.startswith(f'<@{self.discord_bot.user.id}>, dọn kênh ') or message.content.startswith(f'<@!{self.discord_bot.user.id}>, dọn kênh '):
-                    # Clear chat history at specific channel id
-                    if not await self.can_execute_action(message, "mod", False, INVALID_PERMISSION_MSG):
-                        return
+                # Botchat features
+                if not await self.can_execute_action(message, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
+                    return
+                if " thời tiết " in message.content.lower():
+                    # Weather forecasting
                     try:
-                        # Split the chat into 2 parts, the channel id would be in the second part
-                        parts = message.content.split('dọn kênh ')
-                        arg = parts[1].strip() if len(parts) > 1 else ""
-                        target_channel_id = None
-                        if arg.isdigit():
-                            target_channel_id = int(parts[1].strip())
-                        elif arg == "này":
-                            target_channel_id = message.channel.id
-                        else:
-                            raise Exception("Không kiếm được ID kênh")
-                        # Clear chat history
-                        self.clear_history_id(target_channel_id=target_channel_id)
-            
-                        # Notify
-                        await message.reply(f"Dọn xong rồi bri.")
-                        LogSystem().write('n', f"User {message.author.name} cleared history for channel {target_channel_id}")
-            
+                        await self.weather_forecast(message=message)
                     except Exception as e:
+                        LogSystem().write('e',f"Weather forecast: {e}")
                         await message.reply(f"{ERROR_MSG}: {e}")
-                        LogSystem().write('e', f"User {message.author.name} got an error while clearing history for channel {target_channel_id}: {e}")
-
-                elif message.content.startswith(f'<@{self.discord_bot.user.id}>, dọn tất cả') or message.content.startswith(f'<@!{self.discord_bot.user.id}>, dọn tất cả'):
-                    # Clear entire chat history
-                    if not await self.can_execute_action(message, "admin", False, INVALID_PERMISSION_MSG):
-                        return
-                    try:
-                        self.clear_history_all()
-                        await message.reply("I have finished cleaning the house.")
-                        LogSystem().write('n', f"User {message.author.name} cleared entire chat history.")
-                    except Exception as e:
-                        await message.reply("Sorry, I couldn't clean the house.")
-                        LogSystem().write('e', f"Error cleaning house: {e}")
-
-                elif message.content.startswith(f'<@{self.discord_bot.user.id}>, dọn file log') or message.content.startswith(f'<@!{self.discord_bot.user.id}>, dọn file log'):
-                    # Clear bot log file
-                    if not await self.can_execute_action(message, "admin", False, INVALID_PERMISSION_MSG):
-                        return
-                    LogSystem().clear()
-                    await message.reply("I have bought a new diary.")
-
-                elif message.content.startswith(f'<@{self.discord_bot.user.id}>, ngủ') or message.content.startswith(f'<@!{self.discord_bot.user.id}>, ngủ'):
-                    # Put the bot into sleep mode
-                    if not await self.can_execute_action(message, "admin", False, INVALID_PERMISSION_MSG):
-                        return
-                    self.is_sleeping = True
-                    LogSystem().write('n',f"User {message.author.name} put {self.bot_name} into sleep")
-                    await message.reply("Khò khò")
-
-                elif message.content.startswith(f'<@{self.discord_bot.user.id}>, dậy') or message.content.startswith(f'<@!{self.discord_bot.user.id}>, dậy'):
-                    # Put the bot out of sleep mode
-                    if not await self.can_execute_action(message, "admin", False, INVALID_PERMISSION_MSG):
-                        return
-                    self.is_sleeping = False
-                    LogSystem().write('n',f"User {message.author.name} woke {self.bot_name} up")
-                    await message.reply("Dậy rồi")
-
                 else:
-                    # Botchat features
-                    if not await self.can_execute_action(message, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
-                        return
-                    if " thời tiết " in message.content.lower():
-                        # Weather forecasting
-                        try:
-                            await self.weather_forecast(message=message)
-                        except Exception as e:
-                            LogSystem().write('e',f"Weather forecast: {e}")
-                            await message.reply(f"{ERROR_MSG}: {e}")
-                    else:
-                        # Communicate with chatbot
-                        try:
-                            await self.chat(message=message)
+                    # Communicate with chatbot
+                    try:
+                        await self.chat(message=message)
 
-                        except Exception as e:
-                            LogSystem().write('e',f"Normal chat: {e}")
-                            await message.reply(f"{ERROR_MSG}: {e}")
+                    except Exception as e:
+                        LogSystem().write('e',f"Normal chat: {e}")
+                        await message.reply(f"{ERROR_MSG}: {e}")
 
-        # # Usage: /ping
+        # Usage: /ping
         @self.discord_bot.tree.command(name="ping", description="Xem độ trễ của bot")
         async def ping(interaction: discord.Interaction):
             """Show bot's ping"""
@@ -184,9 +122,9 @@ class Grok(GoogleBot):
                 return
             try:
                 if channel_id == "here":
-                    target_channel_id = str(interaction.channel.id)
+                    target_channel_id = interaction.channel.id
                 else:
-                    target_channel_id = channel_id
+                    target_channel_id = int(channel_id)
                 self.clear_history_id(target_channel_id)
                 await interaction.response.send_message(f"Finished cleaning chat history in channel {target_channel_id}")
                 LogSystem().write('n', f"User {interaction.user.name} cleared {self.bot_name}'s chat history in channel {target_channel_id}")
@@ -238,9 +176,10 @@ class Grok(GoogleBot):
                 return
             try:
                 if channel_id == "here":
-                    target_channel_id = str(interaction.channel.id)
+                    target_channel_id = interaction.channel.id
                 else:
-                    target_channel_id = channel_id
+                    target_channel_id = int(channel_id)
+                self.abandon_channel(target_channel_id)
                 await interaction.response.send_message(f"Bot is blocked from channel {target_channel_id}")
                 LogSystem().write('n', f"User {interaction.user.name} blocked {self.bot_name} from channel {target_channel_id}")
 
@@ -254,10 +193,10 @@ class Grok(GoogleBot):
             if not await self.can_execute_action(interaction, "mod", False, INVALID_PERMISSION_MSG):
                 return
             try:
-                if target_channel_id == "here":
-                    target_channel_id = str(interaction.channel.id)
+                if channel_id == "here":
+                    target_channel_id = interaction.channel.id
                 else:
-                    target_channel_id = channel_id
+                    target_channel_id = int(channel_id)
                 self.unabandon_channel(target_channel_id)
                 await interaction.response.send_message(f"Bot is unblocked from channel {target_channel_id}")
                 LogSystem().write('n', f"User {interaction.user.name} unblocked {self.bot_name} from channel {target_channel_id}")
@@ -272,7 +211,7 @@ class Grok(GoogleBot):
             if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
                 return
             try:
-                self.ban_user(target_user_id)
+                self.ban_user(int(target_user_id))
                 await interaction.response.send_message(f"Blocked user {target_user_id} from using bot")
                 LogSystem().write('n', f"User {interaction.user.name} blocked user {target_user_id} from using {self.bot_name}")
             except Exception as e:
@@ -285,7 +224,7 @@ class Grok(GoogleBot):
             if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
                 return
             try:
-                self.unban_user(target_user_id)
+                self.unban_user(int(target_user_id))
                 await interaction.response.send_message(f"Unblocked user {target_user_id} from using bot")
                 LogSystem().write('n', f"User {interaction.user.name} unblocked user {target_user_id} from using {self.bot_name}")
             except Exception as e:
@@ -302,9 +241,9 @@ class Grok(GoogleBot):
                 return
             try:
                 if channel_id == "here":
-                    target_channel_id = str(interaction.channel.id)
+                    target_channel_id = interaction.channel.id
                 else:
-                    target_channel_id = channel_id
+                    target_channel_id = int(channel_id)
                 self.set_chess_manager_config(target_channel_id, max_depth, time_limit_ns, max_qs_depth)
                 reply = (
                     f"Chess engine configuration in channel {target_channel_id} is set:\n"
@@ -313,10 +252,10 @@ class Grok(GoogleBot):
                     f"- max_qs_depth={max_qs_depth}"
                 )
                 await interaction.response.send_message(reply)
-                LogSystem().write(f"User {interaction.user.name} configured {self.bot_name}'s chess engine in channel {target_channel_id}:\n- max_depth={max_depth}\n- time_limit_ns={time_limit_ns}\n- max_qs_depth={max_qs_depth}")
+                LogSystem().write('n', f"User {interaction.user.name} configured {self.bot_name}'s chess engine in channel {target_channel_id}:\n- max_depth={max_depth}\n- time_limit_ns={time_limit_ns}\n- max_qs_depth={max_qs_depth}")
             except Exception as e:
                 await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
-                LogSystem().write(f"User {interaction.user.name} got an error configuring {self.bot_name}'s chess engine in channel {target_channel_id}: {e}")
+                LogSystem().write('e', f"User {interaction.user.name} got an error configuring {self.bot_name}'s chess engine in channel {target_channel_id}: {e}")
 
         @self.discord_bot.tree.command(name="showconfigchess", description="Show the bot's chess engine configuration in a specific channel")
         @app_commands.describe(channel_id="The channel ID that you want to see the the bot's chess engine configuration (type 'here' for this channel)")
@@ -325,15 +264,114 @@ class Grok(GoogleBot):
                 return
             try:
                 if channel_id == "here":
-                    target_channel_id = str(interaction.channel.id)
+                    target_channel_id = interaction.channel.id
                 else:
-                    target_channel_id = channel_id
+                    target_channel_id = int(channel_id)
                 reply = self.show_chess_manager_config(target_channel_id)
                 await interaction.response.send_message(reply)
                 LogSystem().write('n', f"User {interaction.user.name} revealed {self.bot_name}'s chess engine configuration in channel {target_channel_id}")
             except Exception as e:
-                await interaction.response.send_message(f"{ERROR_MSG}: {e}")
-                LogSystem().write('n', f"User {interaction.user.name} got an error while revealing {self.bot_name}'s chess engine configuration in channel {target_channel_id}: {e}")
+                await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('e', f"User {interaction.user.name} got an error while revealing {self.bot_name}'s chess engine configuration in channel {target_channel_id}: {e}")
+
+        @self.discord_bot.tree.command(name="startchess", description="Start a chess game with the bot")
+        @app_commands.describe(context="A few words to invite your opponent to a game of chess, describing the initial board setup or how the pieces are arranged.")
+        async def startchess(interaction: discord.Interaction, *, context: str):
+            if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
+                return
+            if interaction.channel.id in self.active_chess_game:
+                await interaction.response.send_message("There's another chess game currently taking place in this channel.", ephemeral=True)
+                return
+            await interaction.response.defer(thinking=True)
+            try:
+                await self.start_chess(interaction, context)
+            except Exception as e:
+                await interaction.followup.send(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('e', f"User {interaction.user.name} got an error while starting a chess game with {self.bot_name} in channel {interaction.channel.id}: {e}")
+
+        @self.discord_bot.tree.command(name="chessshowboard", description="Show the board state without making a move in your chess game")
+        async def chessshowboard(interaction: discord.Interaction):
+            if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
+                return
+            if (interaction.channel.id not in self.active_chess_game):
+                await interaction.response.send_message("There is no chess game currently taking place in this channel.", ephemeral=True)
+                return
+            elif (self.active_chess_game[interaction.channel.id]["player_id"] != interaction.user.id):
+                await interaction.response.send_message("There is a chess game currently taking place in this channel but you are not the player.", ephemeral=True)
+                return
+            try:
+                await self.show_board(interaction)
+            except Exception as e:
+                if await interaction.response.is_done():
+                    await interaction.followup.send(f"{ERROR_MSG}: {e}", ephemeral=True)
+                else:
+                    await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('e', f"User {interaction.user.name} got an error while revealing the board in a chess game with {self.bot_name} in channel {interaction.channel.id}: {e}")
+
+        @self.discord_bot.tree.command(name="chessmove", description="Make your turn in your chess game")
+        @app_commands.describe(move="Your chess move (can be either in UCI or SAN format)")
+        @app_commands.describe(comment="Some words to say to the bot while making your move (can leave empty)")
+        async def chessmove(interaction: discord.Interaction, move: str, *, comment: str = ""):
+            if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
+                return
+            if (interaction.channel.id not in self.active_chess_game):
+                await interaction.response.send_message("There is no chess game currently taking place in this channel.", ephemeral=True)
+                return
+            elif (self.active_chess_game[interaction.channel.id]["player_id"] != interaction.user.id):
+                await interaction.response.send_message("There is a chess game currently taking place in this channel but you are not the player.", ephemeral=True)
+                return
+            await interaction.response.defer(thinking=True)
+            try:
+                await self.play_chess_turn(interaction, move, comment)
+            except Exception as e:
+                await interaction.followup.send(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('e', f"User {interaction.user.name} got an error while making a move in a chess game with {self.bot_name} in channel {interaction.channel.id}: {e}")
+
+        @self.discord_bot.tree.command(name="chesssurrender", description="Surrender your current chess game")
+        async def chesssurrender(interaction: discord.Interaction):
+            # Surrender in chess game
+            if (not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG)):
+                return
+            if (interaction.channel.id not in self.active_chess_game):
+                await interaction.response.send_message("There is no chess game currently taking place in this channel.", ephemeral=True)
+                return
+            elif(self.active_chess_game[interaction.channel.id]["player_id"] != interaction.user.id):
+                await interaction.response.send_message("There is a chess game currently taking place in this channel but you are not the player.", ephemeral=True)
+                return
+            try:
+                await self.chess_surrender(interaction)
+            except Exception as e:
+                if await interaction.response.is_done():
+                    await interaction.followup.send(f"{ERROR_MSG}: {e}", ephemeral=True)
+                else:
+                    await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('e',f"User {interaction.user.name} got an error surrendering the chess game with {self.bot_name} in channel {interaction.channel.id}: {e}")
+
+        @self.discord_bot.tree.command(name="chessendgame", description="Stop the chess game with the bot")
+        @app_commands.describe(channel_id="The channel ID that you want to end the chess game in (type 'here' for this channel)")
+        async def chessendgame(interaction: discord.Interaction, channel_id:str):
+            if channel_id == "here":
+                target_channel_id = interaction.channel.id
+            else:
+                try:
+                    target_channel_id = int(channel_id)
+                except ValueError:
+                    await interaction.response.send_message("Invalid channel ID.", ephemeral=True)
+                    return
+
+            if target_channel_id not in self.active_chess_game:
+                await interaction.response.send_message("There is no chess game currently taking place in the channel.", ephemeral=True)
+                return
+            elif interaction.user.id != self.active_chess_game[target_channel_id]["player_id"]:
+                if not await self.can_execute_action(interaction, "mod", False, INVALID_PERMISSION_MSG):
+                    return
+
+            await interaction.response.defer(thinking=True)
+            try:
+                await self.end_chess_game(interaction, target_channel_id)
+            except Exception as e:
+                await interaction.followup.send(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('e',f"User {interaction.user.name} got an error stopping {self.bot_name}'s chess game in channel {target_channel_id}: {e}")
 
         # Usage: /searchx
         @self.discord_bot.tree.command(name="searchx", description="Tìm các bài đăng X dựa trên tìm kiếm của bạn")

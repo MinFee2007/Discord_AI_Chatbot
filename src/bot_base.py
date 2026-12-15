@@ -81,6 +81,8 @@ class BaseBot:
         return True
 
     def check_channel_permission(self, channel: discord.TextChannel | discord.StageChannel | discord.VoiceChannel | discord.Thread | discord.DMChannel | discord.GroupChannel | discord.PartialMessageable):
+        if channel is None:
+            return False
         if (channel.id in self.forbidden_channels):
             return False
         return True
@@ -178,14 +180,14 @@ class BaseBot:
         self.chat_history.clear()
         self.push_history_file()
 
-    def abandon_channel(self, target_channel_id: str):
+    def abandon_channel(self, target_channel_id: int):
         """Add a channel into forbidden channels"""
         if target_channel_id not in self.forbidden_channels:
             self.forbidden_channels.append(target_channel_id)
             with open(self.forbidden_channels_filepath,"a",encoding="utf-8") as file:
                 file.write(f"{target_channel_id}\n")
 
-    def unabandon_channel(self, target_channel_id: str):
+    def unabandon_channel(self, target_channel_id: int):
         """Remove a channel from forbidden channels"""
         if target_channel_id in self.forbidden_channels:
             self.forbidden_channels.remove(target_channel_id)
@@ -208,7 +210,7 @@ class BaseBot:
                 for id in self.forbidden_users:
                     file.write(f"{id}\n")
 
-    def handle_user_message(self,message:discord.Message) -> str:
+    def handle_user_message(self, message: discord.Message) -> str:
         """Handle user message"""
         # Replace the raw bot ping(s) with bot name call
         user_message = message.content.replace(f'<@{self.discord_bot.user.id}>', self.bot_name).replace(f'<@!{self.discord_bot.user.id}>', self.bot_name)
@@ -365,14 +367,14 @@ class BaseBot:
 
             await self.send_reply(message=message,text=reply)
 
-    async def set_chess_manager_config(self, channel_id: str, max_depth: int, time_limit_ns: int, max_qs_depth: int):
+    def set_chess_manager_config(self, channel_id: int, max_depth: int, time_limit_ns: int, max_qs_depth: int):
         """Configure chess setting"""
         if not (1 <= max_depth <= 20):
             raise Exception("'max_depth' must be between 1 and 20.")
         if not (1_000_000_000 <= time_limit_ns <= 10_000_000_000):  # 1s to 10s
             raise Exception("'time_limit_ns' must be between 1,000,000,000 (1s) and 10,000,000,000 (10s).")
         if not (3 <= max_qs_depth <= 10):
-            await Exception("'max_qs_depth' must be between 3 and 10.")
+            raise Exception("'max_qs_depth' must be between 3 and 10.")
 
         self.chess_manager_config[channel_id] = {
             "max_depth": max_depth,
@@ -380,14 +382,14 @@ class BaseBot:
             "max_qs_depth": max_qs_depth
         }
 
-    async def show_chess_manager_config(self, channel_id):
+    def show_chess_manager_config(self, channel_id: int):
         """Show chess engine configuration"""
         if channel_id in self.chess_manager_config:
             reply = (
                 "Chess engine configuration:\n"
-                f"- max_depth={self.chess_manager_config[channel_id]["max_depth"]}\n"
-                f"- time_limit_ns={self.chess_manager_config[channel_id]["time_limit_ns"]}\n"
-                f"- max_qs_depth={self.chess_manager_config[channel_id]["max_qs_depth"]}"
+                f"- max_depth={self.chess_manager_config[channel_id]['max_depth']}\n"
+                f"- time_limit_ns={self.chess_manager_config[channel_id]['time_limit_ns']}\n"
+                f"- max_qs_depth={self.chess_manager_config[channel_id]['max_qs_depth']}"
             )
         else:
             reply = (
@@ -398,34 +400,15 @@ class BaseBot:
             )
         return reply
 
-    def parse_chess_turn_message(self, raw_content: str, bot_id: int) -> tuple[str | None, str]:
-        """
-        Extract (move_str, user_comment) from user message:
-        move: <UCI/SAN move>
-        <user_comment>
-        """
-        # Delete bot tag
-        cleaned = (
-            raw_content
-            .replace(f"<@{bot_id}>", "")
-            .replace(f"<@!{bot_id}>", "")
-            .strip()
-        )
-        # Extract
-        pattern = r"^move\s*:\s*([^\r\n]+)(?:\r?\n(.*))?$"
-        match = re.match(pattern, cleaned, flags=re.IGNORECASE | re.DOTALL)
-
-        if not match:
-            return None, cleaned  # Wrong syntax "move: ..."
-
-        move_str = match.group(1).strip()
-        user_comment = match.group(2).strip() if match.group(2) else ""
-        return move_str, user_comment
-
-    async def check_chess_over(self, message:discord.Message, bot_turn:bool, move_str:str|None=None, user_comment:str|None=None) -> bool:
+    async def check_chess_over(self, interaction: discord.Interaction, bot_turn:bool, move_str:str|None=None, user_comment:str|None=None) -> bool:
         """Check if the chess game is over, and handle it (return True on game over, False on vice versa)"""
-        chess_manager: ChessManager = self.active_chess_game[message.channel.id]["manager"]
-        bot_color: chess.Color = self.active_chess_game[message.channel.id]["bot_color"]
+        user_id = interaction.user.id
+        user_name = interaction.user.name
+        user_display_name = interaction.user.display_name
+        channel_id = interaction.channel.id
+
+        chess_manager: ChessManager = self.active_chess_game[channel_id]["manager"]
+        bot_color: chess.Color = self.active_chess_game[channel_id]["bot_color"]
         outcome: chess.Outcome = chess_manager.get_outcome()
         if not outcome:
             # The game is still in progress
@@ -445,28 +428,31 @@ class BaseBot:
         user_move_notification = ""
         if move_str:
             comment_part = f"and said: {user_comment}" if user_comment else "without saying anything."
-            user_move_notification = f"At " + str(datetime.datetime.now()) + f", user with ID {message.author.id} and nickname {message.author.display_name} made a move ({move_str}) {comment_part}\n"
+            user_move_notification = f"At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_display_name} made a move ({move_str}) {comment_part}\n"
         # Create a board state notification
         board_state_notification = f"\nSystem Notification:\nHere's the state of the board based on Forsyth-Edwards Notation (FEN) format: {chess_manager.board_to_fen(None)}\n"
 
         # 3 scenarios of a terminal chess state
         if outcome.winner is None:
             # Draw
-            LogSystem().write('n',f"The result of the chess game between {message.author.id} and {self.bot_name} in channel {message.channel.id} is a draw")
+            LogSystem().write('n',f"The result of the chess game between {user_name} and {self.bot_name} in channel {channel_id} is a draw")
             instruction = "System Instruction: This game of chess is a draw. Say something to your opponent."
         elif outcome.winner == bot_color:
             # Winner is bot
-            LogSystem().write('n',f"The winner of the chess game between {message.author.id} and {self.bot_name} in channel {message.channel.id} is {self.bot_name}")
+            LogSystem().write('n',f"The winner of the chess game between {user_name} and {self.bot_name} in channel {channel_id} is {self.bot_name}")
             instruction = "System Instruction: You won the chess game. Say something to your opponent."
         else:
             # Winner is user
-            LogSystem().write('n',f"The winner of the chess game between {message.author.id} and {self.bot_name} in channel {message.channel.id} is {message.author.id}")
+            LogSystem().write('n',f"The winner of the chess game between {user_name} and {self.bot_name} in channel {channel_id} is {user_name}")
             instruction = "System Instruction: You lost the chess game. Say something to your opponent."
         
         prompt = user_move_notification + board_state_notification + instruction
-        reply = await self.get_response(prompt, message.channel.id, use_current_chat_session=True)
-        await message.reply(reply, file=board_img)
-        del self.active_chess_game[message.channel.id]
+        reply = await self.get_response(prompt, channel_id, use_current_chat_session=True)
+        if interaction.response.is_done():
+            await interaction.followup.send(reply, file=board_img)
+        else:
+            await interaction.response.send_message(reply, file=board_img)
+        del self.active_chess_game[channel_id]
         return True
 
     async def generate_chess_move(self, channel_id:int, user_id:int, user_nickname:str, first_move:bool, user_move:str, user_comment:str|None) -> ChessResponse:
@@ -503,18 +489,23 @@ class BaseBot:
         )
         return await self.get_response(prompt, channel_id, response_config = config, use_current_chat_session = True)
 
-    async def play_bot_turn(self, message:discord.Message, first_move:bool, user_move:str, user_comment:str|None):
+    async def play_bot_turn(self, interaction:discord.Interaction, first_move:bool, user_move:str, user_comment:str|None):
         """Play the bot's turn"""
-        chess_manager:ChessManager = self.active_chess_game[message.channel.id]["manager"]
-        bot_color = self.active_chess_game[message.channel.id]["bot_color"]
+        user_id = interaction.user.id
+        user_name = interaction.user.name
+        user_display_name = interaction.user.display_name
+        channel_id = interaction.channel.id
+
+        chess_manager:ChessManager = self.active_chess_game[channel_id]["manager"]
+        bot_color = self.active_chess_game[channel_id]["bot_color"]
         try:
             # Bot makes the move
-            bot_response:ChessResponse = await self.generate_chess_move(message.channel.id, message.author.id, message.author.display_name, first_move, user_move, user_comment)
+            bot_response:ChessResponse = await self.generate_chess_move(channel_id, user_id, user_display_name, first_move, user_move, user_comment)
             bot_comment = bot_response.comment if bot_response.comment else "Your turn"
             bot_move = chess_manager.make_move(bot_response.move)
         except Exception as e:
             # Bot made an illegal move or got an error, rerun the move finding algorithm and get the best move
-            LogSystem().write("e",f"Error detected in chess game with {message.author.id} in {message.channel.id} when playing {self.bot_name}'s turn: {e}")
+            LogSystem().write("e",f"Error detected in chess game with {user_name} in {channel_id} when playing {self.bot_name}'s turn: {e}")
             fallback_moves = await asyncio.to_thread(
                 chess_manager.get_best_move,
                 time_limit_ns=None,
@@ -533,20 +524,32 @@ class BaseBot:
         board_img = discord.File(fp=board_img_bytestream, filename="board.png")
 
         # Reply
-        await message.reply(bot_comment, file=board_img)
+        if interaction.response.is_done():
+            await interaction.followup.send(bot_comment, file=board_img)
+        else:
+            await interaction.response.send_message(bot_comment, file=board_img)
 
-    async def start_chess(self, message:discord.Message):
+    async def start_chess(self, interaction:discord.Interaction, cmd_content:str|None = None):
         """Start a chess game with a player"""
-        LogSystem().write('n',f"User with ID {message.author.id} and nickname {message.author.name} started a chess game with {self.bot_name} in channel {message.channel.id}")
+        user_id = interaction.user.id
+        user_name = interaction.user.name
+        user_display_name = interaction.user.display_name
+        channel_id = interaction.channel.id
+        # Process user message
+        if cmd_content is None:
+            cmd_content = ""
+        user_comment = cmd_content.replace(f'<@{self.discord_bot.user.id}>', self.bot_name).replace(f'<@!{self.discord_bot.user.id}>', self.bot_name)
+        
+        LogSystem().write('n',f"User with ID {user_id} and nickname {user_name} started a chess game with {self.bot_name} in channel {channel_id}")
 
         # Build the starting setup of a chess game based on user's message
-        prompt = str(f"{message.content}\n\n"
+        prompt = str(f"{user_comment}\n\n"
                     f"Analyze this text and determine the starting setup for the chess game.")
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=ChessGameSetup
         )
-        game_setup:ChessGameSetup = await self.get_response(prompt, message.channel.id, config, False)
+        game_setup:ChessGameSetup = await self.get_response(prompt, channel_id, config, False)
         # First side to get first move
         first_color = game_setup.board_setup.split(" ")[1]
         # Give the first turn to a random side if it has not been given yet
@@ -564,84 +567,89 @@ class BaseBot:
         max_depth = self.default_chess_max_depth
         time_limit_ns = self.default_chess_time_limit_ns
         max_qs_depth = self.default_chess_max_qs_depth
-        if message.channel.id in self.chess_manager_config:
-            max_depth = self.chess_manager_config[message.channel.id]["max_depth"]
-            time_limit_ns = self.chess_manager_config[message.channel.id]["time_limit_ns"]
-            max_qs_depth = self.chess_manager_config[message.channel.id]["max_qs_depth"]
-        self.active_chess_game[message.channel.id] = {
+        if channel_id in self.chess_manager_config:
+            max_depth = self.chess_manager_config[channel_id]["max_depth"]
+            time_limit_ns = self.chess_manager_config[channel_id]["time_limit_ns"]
+            max_qs_depth = self.chess_manager_config[channel_id]["max_qs_depth"]
+        self.active_chess_game[channel_id] = {
             "manager": ChessManager(max_depth, time_limit_ns, max_qs_depth),
-            "player_id": message.author.id,
+            "player_id": user_id,
             "bot_color": bot_color
         }
-        # Process user message
-        user_comment = self.handle_user_message(message)
 
         # Set up the board
-        chess_manager: ChessManager = self.active_chess_game[message.channel.id]["manager"]
+        chess_manager: ChessManager = self.active_chess_game[channel_id]["manager"]
         try:
             chess_manager.fen_to_board(None, game_setup.board_setup)
         except ValueError:
-            del self.active_chess_game[message.channel.id]
-            raise Exception(f"User {message.author.id} was unable to set up initial chess board in channel {message.channel.id} with FEN format: {game_setup.board_setup}")
-        
-        async with message.channel.typing():
-            if game_setup.first_turn:
-                # Bot gets the first turn, move and show chess board, wait for user's reply
-                await self.play_bot_turn(message, True, None, user_comment)
-                if await self.check_chess_over(message, True):
-                    return
-            else:
-                # User gets the first turn, show chess board, wait for user's reply
-                self.ensure_chat_session(message.channel.id)
-                comment_part = self.handle_user_message(message)
-                prompt = "At " + str(datetime.datetime.now()) + f", user with ID {message.author.id} and nickname {message.author.display_name} invited you to play a chess game and said: {comment_part}"
-                bot_response = await self.get_response(prompt, message.channel.id, use_current_chat_session=True)
-                board_img_bytestream = await asyncio.to_thread(
-                    chess_manager.render_board_image,
-                    None,
-                    True if bot_color==chess.WHITE else False
-                )
-                board_img = discord.File(fp=board_img_bytestream, filename="board.png")
-                await message.reply(bot_response, file=board_img)
+            del self.active_chess_game[channel_id]
+            raise Exception(f"User {user_name} was unable to set up initial chess board in channel {channel_id} with FEN format: {game_setup.board_setup}")
 
-    async def play_chess_turn(self, message:discord.Message):
+        # Start the first turn
+        if game_setup.first_turn:
+            # Bot gets the first turn, move and show chess board, wait for user's reply
+            await self.play_bot_turn(interaction, True, None, user_comment)
+            if await self.check_chess_over(interaction, True):
+                return
+        else:
+            # User gets the first turn, show chess board, wait for user's reply
+            self.ensure_chat_session(channel_id)
+            comment_part = user_comment
+            prompt = "At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_display_name} invited you to play a chess game and said: {comment_part}"
+            bot_response = await self.get_response(prompt, channel_id, use_current_chat_session=True)
+            board_img_bytestream = await asyncio.to_thread(
+                chess_manager.render_board_image,
+                None,
+                True if bot_color==chess.WHITE else False
+            )
+            board_img = discord.File(fp=board_img_bytestream, filename="board.png")
+            if interaction.response.is_done():
+                await interaction.followup.send(bot_response, file=board_img)
+            else:
+                await interaction.response.send_message(bot_response, file=board_img)
+
+    async def play_chess_turn(self, interaction:discord.Interaction, move_str:str, user_comment:str):
         """Handle user's chess turn, then automatically play the bot's turn right after with checking if the game is over"""
+        channel_id = interaction.channel.id
         # Extract move and comment from the message
-        move_str, user_comment = self.parse_chess_turn_message(message.content, self.discord_bot.user.id)
-        chess_manager:ChessManager = self.active_chess_game[message.channel.id]["manager"]
+        user_comment = user_comment.replace(f'<@{self.discord_bot.user.id}>', self.bot_name).replace(f'<@!{self.discord_bot.user.id}>', self.bot_name)
+        chess_manager:ChessManager = self.active_chess_game[channel_id]["manager"]
 
         # Validate move
         if not move_str:
-            await message.reply("I don't think that is a legal move. Can you try again?")
-            return
+            raise Exception("Invalid move")
         try:
             # Make the move
             chess_manager.make_move(move_str)
         except ValueError:
-            await message.reply("I don't think that is a legal move. Can you try again?")
-            return
-        
+            raise Exception("Invalid move")
+
         # Check if the game is over
-        if await self.check_chess_over(message, False, move_str, user_comment):
+        if await self.check_chess_over(interaction, False, move_str, user_comment):
             return
 
         # Bot's turn
-        async with message.channel.typing():
-            await self.play_bot_turn(message, False, move_str, user_comment)
-            if await self.check_chess_over(message, True):
-                return
+        await self.play_bot_turn(interaction, False, move_str, user_comment)
+        if await self.check_chess_over(interaction, True):
+            return
 
-    async def chess_surrender(self, message:discord.Message):
+    async def chess_surrender(self, interaction:discord.Interaction):
         """Handle user's surrender in chess"""
-        self.ensure_chat_session(message.channel.id)
-        del self.active_chess_game[message.channel.id]
-        reply = await self.get_response(f"System Notification: Your opponent {message.author.display_name} surrendered the chess game. Say something to them.", message.channel.id, use_current_chat_session=True)
-        await self.send_reply(message, reply)
+        channel_id = interaction.channel.id
+        user_display_name = interaction.user.display_name
 
-    async def show_board(self, message:discord.Message):
+        del self.active_chess_game[channel_id]
+        reply = await self.get_response(f"System Notification: Your opponent {user_display_name} surrendered the chess game. Say something to them.", channel_id, use_current_chat_session=True)
+        if interaction.response.is_done():
+            await interaction.followup.send(reply)
+        else:
+            await interaction.response.send_message(reply)
+
+    async def show_board(self, interaction:discord.Interaction):
         """Reveal the board without making a move"""
-        chess_manager: ChessManager = self.active_chess_game[message.channel.id]["manager"]
-        bot_color = self.active_chess_game[message.channel.id]["bot_color"]
+        channel_id = interaction.channel.id
+        chess_manager: ChessManager = self.active_chess_game[channel_id]["manager"]
+        bot_color = self.active_chess_game[channel_id]["bot_color"]
         bot_move: chess.Move = chess_manager.get_last_move()
         board_img_bytestream = await asyncio.to_thread(
             chess_manager.render_board_image,
@@ -649,45 +657,48 @@ class BaseBot:
             flipped=True if bot_color==chess.WHITE else False
         )
         board_img = discord.File(fp=board_img_bytestream, filename="board.png")
-        await message.reply(file=board_img)
+        if interaction.response.is_done():
+            await interaction.followup.send(file=board_img)
+        else:
+            await interaction.response.send_message(file=board_img)
 
-    async def end_chess_game(self, message:discord.Message):
+    async def end_chess_game(self, interaction:discord.Interaction, target_channel_id:int):
         """Force the chess game to end in a channel"""
-        # Get target channel ID
-        target_channel_id = None
-        parts = message.content.split("in ", 1)
-        arg = parts[1].strip() if len(parts) > 1 else ""
-        if arg == 'here':
-            target_channel_id = message.channel.id
-        elif arg.isdigit():
-            target_channel_id = int(parts[1].strip())
-        else:
-            raise Exception(f"Error while handling end chess game command: {message.content}")
-
         # End chess game
-        if target_channel_id in self.active_chess_game:
-            player_id = self.active_chess_game[target_channel_id]["player_id"]
-            del self.active_chess_game[target_channel_id]
-            prompt = (
-                "At " + str(datetime.datetime.now()) + f", user with ID {message.author.id} and nickname {message.author.display_name} ended the chess game in channel {message.channel.id}\n"
-                f"System Instruction:\nIf the person who ended the chess game is your chess opponent. Say goodbye to them (make sure to call out for them, their user_id is {player_id}, call their nickname out loud by saying '<@{player_id}>').\n"
-                f"If the person who ended the chess game is someone else, notify your opponent (make sure to call out for them) and tell them who ended the chess game (make sure to mention both ID and nickname) before saying goodbye."
-            )
-            response = await self.get_response(prompt, target_channel_id, use_current_chat_session=True)
-            if target_channel_id == message.channel.id:
-                # Reply with bot's response if the command is in the same channel where the chess game is occurring
-                await message.channel.send(response)
+        if target_channel_id not in self.active_chess_game:
+            raise Exception(f"Unable to find chess game occurring at channel {target_channel_id}")
+
+        player_id = self.active_chess_game[target_channel_id]["player_id"]
+        user_id = interaction.user.id
+        user_name = interaction.user.name
+        user_display_name = interaction.user.display_name
+        channel_id = interaction.channel.id
+        del self.active_chess_game[target_channel_id]
+        prompt = (
+            "At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_display_name} ended the chess game from channel {channel_id}\n"
+            f"System Instruction:\nIf the person who ended the chess game is your chess opponent. Say something to them (make sure to call out for them, their user_id is {player_id}, call their nickname out loud by saying '<@{player_id}>').\n"
+            f"If the person who ended the chess game is someone else, notify your opponent (make sure to call out for them) and tell them who ended the chess game (make sure to mention both ID and nickname) before saying bye."
+        )
+        response = await self.get_response(prompt, target_channel_id, use_current_chat_session=True)
+        if target_channel_id == channel_id:
+            # Reply with bot's response if the command is in the same channel where the chess game is occurring
+            if interaction.response.is_done():
+                await interaction.followup.send(response)
             else:
-                # Reply with normal notification in current channel and with bot's response in the channel where the chess game is occurring if the command is in different channel
-                await message.reply(f"Successfully ended chess game at {target_channel_id}")
-                chess_channel = self.discord_bot.get_channel(target_channel_id)
-                if chess_channel:
-                    await chess_channel.send(response)
-                else:
-                    await message.reply(f"Unable to send end chess game notification to channel {target_channel_id}")
-            LogSystem().write("n",f"User with ID {message.author.id} and nickname {message.author.display_name} ended the chess game between {player_id} and {self.bot_name} in channel {target_channel_id}")
+                await interaction.response.send_message(response)
         else:
-            await message.reply(f"Unable to find chess game occurring at channel {target_channel_id}")
+            # Reply with normal notification in current channel and with bot's response in the channel where the chess game is occurring if the command is in different channel
+            if interaction.response.is_done():
+                await interaction.followup.send(f"Successfully ended chess game at {target_channel_id}")
+            else:
+                await interaction.response.send_message(f"Successfully ended chess game at {target_channel_id}")
+            chess_channel = self.discord_bot.get_channel(target_channel_id)
+            if chess_channel:
+                await chess_channel.send(response)
+            else:
+                raise Exception(f"Unable to send end chess game notification to channel {target_channel_id}")
+        LogSystem().write("n",f"User {user_name} ended the chess game between {player_id} and {self.bot_name} in channel {target_channel_id}")
+            
 
     def parse_search_x_message(self, raw_content: str, bot_id: int) -> list[str] | None:
         """
@@ -815,7 +826,7 @@ class BaseBot:
                 grouped[prompt_key].extend(p for p in posts if isinstance(p, dict))
         return grouped
 
-    def format_x_search_results(self, grouped_posts) -> dict[str:list[discord.Embed]]:
+    def format_x_search_results(self, grouped_posts:dict[str, list[dict]]) -> dict[str:list[discord.Embed]]:
         """Format the result {prompt: [posts]} into Discord embeds"""
         formatted_result: dict[str:list[discord.Embed]] = {}
         search_count = 1
@@ -824,10 +835,10 @@ class BaseBot:
             embeds:list[discord.Embed] = []
             for post in posts:
                 embed = discord.Embed(color=discord.Color.dark_red(), title=f"Post no. {post_count}:")
-                embed.add_field(name="Post time", value=f"{post["post_time"]} (post in {post["time_of_posting"]})", inline=False)
-                embed.add_field(name="Content", value=f"{post["text"]}", inline=False)
-                embed.add_field(name="Author", value=f"[**{post["author_name"]}**]({post["author_link"]})")
-                embed.add_field(name="Link", value=f"[**Click here**]({post["link"]})")
+                embed.add_field(name="Post time", value=f"{post.get("post_time", "N/A")} (post in {post.get("time_of_posting","N/A")})", inline=False)
+                embed.add_field(name="Content", value=f"{post.get("text","N/A")}", inline=False)
+                embed.add_field(name="Author", value=f"[**{post.get("author_name","N/A")}**]({post.get("author_link","N/A")})")
+                embed.add_field(name="Link", value=f"[**Click here**]({post.get("link","N/A")})")
                 embeds.append(embed)
                 post_count += 1
             formatted_result[search_prompt] = embeds
