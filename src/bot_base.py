@@ -609,7 +609,7 @@ class BaseBot:
             self.ensure_chat_session(channel_id)
             comment_part = user_comment
             prompt = "At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_display_name} invited you to play a chess game and said: {comment_part}"
-            bot_response = await self.get_response(prompt, channel_id, use_current_chat_session=True)
+            bot_response = await self.get_response(prompt, channel_id, response_config=None, use_current_chat_session=True)
             board_img_bytestream = await asyncio.to_thread(
                 chess_manager.render_board_image,
                 last_move=None,
@@ -1016,6 +1016,13 @@ class GoogleBot(BaseBot):
         if use_current_chat_session:
             self.ensure_chat_session(channel_id)
             chat_session = self.chats[channel_id]
+
+        # If use_current_chat == True and response_config is not None then it leads to the bot forgetting the sysprompt (response_config overwriting self.config error)
+        if response_config is not None and self.config is not None:
+            if response_config.system_instruction is None:
+                response_config.system_instruction = self.config.system_instruction
+            if response_config.safety_settings is None:
+                response_config.safety_settings = self.config.safety_settings
 
         # Retry mechanism config
         attempt = 0
