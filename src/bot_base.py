@@ -421,7 +421,7 @@ class BaseBot:
             board_img_bytestream = await asyncio.to_thread(
                 chess_manager.render_board_image,
                 last_move=last_move,
-                flipped=True if bot_color==chess.WHITE else False
+                player_color=(not bot_color)
             )
             board_img = discord.File(fp=board_img_bytestream, filename="board.png")
         # Create a user move notification if it's the user turn
@@ -519,7 +519,7 @@ class BaseBot:
         board_img_bytestream = await asyncio.to_thread(
             chess_manager.render_board_image,
             last_move=bot_move,
-            flipped=True if bot_color==chess.WHITE else False
+            player_color=(not bot_color)
         )
         board_img = discord.File(fp=board_img_bytestream, filename="board.png")
 
@@ -550,18 +550,31 @@ class BaseBot:
             response_schema=ChessGameSetup
         )
         game_setup:ChessGameSetup = await self.get_response(prompt, channel_id, config, False)
-        # First side to get first move
-        first_color = game_setup.board_setup.split(" ")[1]
-        # Give the first turn to a random side if it has not been given yet
-        if game_setup.first_turn == None:
-            game_setup.first_turn = random.choice([True, False])
-        # Get bot color based on first side to get first turn
-        if first_color == "w":
-            bot_color = chess.WHITE if game_setup.first_turn else chess.BLACK
-        elif first_color == "b":
-            bot_color = chess.BLACK if game_setup.first_turn else chess.WHITE
+        # Determine the player and bot color side
+        if game_setup.player_color == "white":
+            player_color = chess.WHITE
+            bot_color = chess.BLACK
+        elif game_setup.player_color == "black":
+            player_color = chess.BLACK
+            bot_color = chess.WHITE
         else:
-            raise Exception("Unable to identify the bot's side")
+            bot_color = random.choice([chess.WHITE, chess.BLACK])
+            player_color = not bot_color
+
+        # Determine whether the bot should have the first turn
+        if game_setup.bot_goes_first is not None:
+            bot_is_first = game_setup.bot_goes_first
+        else:
+            bot_is_first = (bot_color == chess.WHITE)
+
+        # Set up the board
+        fen_parts = game_setup.board_setup.split(" ")
+        if len(fen_parts) >= 2:
+            first_mover_color = bot_color if bot_is_first else player_color
+            fen_parts[1] = "w" if first_mover_color == chess.WHITE else "b"
+            normalized_fen = " ".join(fen_parts)
+        else:
+            normalized_fen = game_setup.board_setup
 
         # Initialize the chess game
         max_depth = self.default_chess_max_depth
@@ -580,13 +593,13 @@ class BaseBot:
         # Set up the board
         chess_manager: ChessManager = self.active_chess_game[channel_id]["manager"]
         try:
-            chess_manager.fen_to_board(None, game_setup.board_setup)
+            chess_manager.fen_to_board(None, normalized_fen)
         except ValueError:
             del self.active_chess_game[channel_id]
             raise Exception(f"User {user_name} was unable to set up initial chess board in channel {channel_id} with FEN format: {game_setup.board_setup}")
 
         # Start the first turn
-        if game_setup.first_turn:
+        if bot_is_first:
             # Bot gets the first turn, move and show chess board, wait for user's reply
             await self.play_bot_turn(interaction, True, None, user_comment)
             if await self.check_chess_over(interaction, True):
@@ -599,8 +612,8 @@ class BaseBot:
             bot_response = await self.get_response(prompt, channel_id, use_current_chat_session=True)
             board_img_bytestream = await asyncio.to_thread(
                 chess_manager.render_board_image,
-                None,
-                True if bot_color==chess.WHITE else False
+                last_move=None,
+                player_color=(not bot_color)
             )
             board_img = discord.File(fp=board_img_bytestream, filename="board.png")
             if interaction.response.is_done():
@@ -654,7 +667,7 @@ class BaseBot:
         board_img_bytestream = await asyncio.to_thread(
             chess_manager.render_board_image,
             last_move=bot_move,
-            flipped=True if bot_color==chess.WHITE else False
+            player_color=(not bot_color)
         )
         board_img = discord.File(fp=board_img_bytestream, filename="board.png")
         if interaction.response.is_done():

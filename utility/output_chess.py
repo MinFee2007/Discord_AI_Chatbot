@@ -1,7 +1,30 @@
 from pydantic import BaseModel, Field
+from typing import Literal
+
 class ChessGameSetup(BaseModel):
-    first_turn: bool|None = Field(description="Flag for first turn of the chess game, if the user ask you to go first (which normally means you would be playing as the white side unless the user wants to change the rule of the side to get the first move), input True. If the user wants to go first (which normally means you would be playing as the black side unless the user wants to change the rule of the side to get the first move), input False. If the user does not say anything about who would go first then input None")
-    board_setup: str = Field(description="The board setup at the start of the game in case the user wants to set up the chess board in a special way. Always input Forsyth-Edwards Notation (FEN) to describe the initial board setup. If the user does not say anything about the initial board setup then it means they want the casual board setup, in that case, just input 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'.")
+    player_color: Literal["white", "black"] | None = Field(
+        default=None,
+        description=(
+            "The chess color the user explicitly wants to play as: 'white' or 'black'. "
+            "Set to None if the user does not specify a color."
+        )
+    )
+    bot_goes_first: bool | None = Field(
+        default=None,
+        description=(
+            "True if the bot should make the very first move of the game, "
+            "False if the user should make the very first move, "
+            "or None if the user does not specify who goes first."
+        )
+    )
+    board_setup: str = Field(
+        default="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        description=(
+            "Initial board state in Forsyth-Edwards Notation (FEN). "
+            "Use 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' "
+            "for a standard starting board unless a custom position or starting side to move is requested."
+        )
+    )
 
 class ChessResponse(BaseModel):
     move: str = Field(description="The chess move you are going make. It has to be a legal move based on the board state. If you are not sure about your move, you can input 1 of the 3 recommended moves provided from the system. Always input your move based on Universal Chess Interface (UCI) protocol.")

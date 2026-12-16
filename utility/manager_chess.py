@@ -111,12 +111,12 @@ class ChessManager:
         self.max_quiescence_search_depth = max_qs_depth
         self.tt: dict[int, TTEntry] = {} # Transposition Table
 
-    def render_board_image(self, last_move: chess.Move | None = None, flipped: bool = False) -> io.BytesIO:
+    def render_board_image(self, last_move: chess.Move | None = None, player_color: chess.Color = chess.WHITE) -> io.BytesIO:
         """Render the current board state into PNG bytes stream to send onto Discord"""
         svg_data = chess.svg.board(
             board=self.board,
             lastmove=last_move,
-            flipped=flipped, # True if the player is playing as black side
+            orientation=player_color, # Rotate the img if the player is playing as black side
             size=400
         )
         png_bytes = cairosvg.svg2png(bytestring=svg_data.encode("utf-8"))
