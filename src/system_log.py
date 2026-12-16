@@ -1,4 +1,7 @@
-import datetime
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+TZ_VN = ZoneInfo("Asia/Ho_Chi_Minh")
 
 class LogSystem:
     log_file_path = "bot.log"
@@ -21,7 +24,7 @@ class LogSystem:
     def write(self, type:str, content:str):
         with open(LogSystem.log_file_path, "a", encoding="utf-8") as log:
             msgtype = "Unknown message type"
-            time = str(datetime.datetime.now())
+            time = str(datetime.now(TZ_VN))
             if type in LogSystem.msg_types:
                 msgtype = LogSystem.msg_types[type]
             log.write(f"{time} - {msgtype}: {content}\n")

@@ -1,5 +1,4 @@
 import json
-import datetime
 import os
 import discord
 import asyncio
@@ -8,6 +7,8 @@ import chess
 import re
 import random
 import aiohttp
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from discord.ext import commands
 from google import genai
 from google.genai import types, chats, errors
@@ -16,6 +17,8 @@ from src.system_log import LogSystem
 from utility.output_weather import WeatherRequest
 from utility.output_chess import ChessGameSetup, ChessResponse
 from utility.manager_chess import ChessManager
+
+TZ_VN = ZoneInfo("Asia/Ho_Chi_Minh")
 
 class BaseBot:
     def __init__(self, token_env_var=None, bot_name=None, model_name=None, history_filepath=None, prompt_filepath=None, permission_filepath=None, forbidden_channels_filepath=None, forbidden_users_filepath=None, message_limit=60):
@@ -274,7 +277,7 @@ class BaseBot:
         user_message = self.handle_user_message(message=message)
 
         # Format into prompt
-        user_prompt = "At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_nickname} said: " + user_message
+        user_prompt = "At " + str(datetime.now(TZ_VN)) + f", user with ID {user_id} and nickname {user_nickname} said: " + user_message
         LogSystem().write('m',user_prompt)
 
         # Create new channel chat history/chat session and add system prompt in it if it has not existed yet
@@ -285,7 +288,7 @@ class BaseBot:
             reply = await self.get_response(prompt=user_prompt, channel_id=channel_id, use_current_chat_session=True)
             
             # Format the response
-            formatted_reply = "At " + str(datetime.datetime.now()) + f", assistant {self.bot_name} said: " + reply
+            formatted_reply = "At " + str(datetime.now(TZ_VN)) + f", assistant {self.bot_name} said: " + reply
             LogSystem().write('m', formatted_reply)
 
             # Update chat history
@@ -309,7 +312,7 @@ class BaseBot:
         user_message = self.handle_user_message(message=message)
 
         # Format into prompt
-        user_prompt = "At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_nickname} said: " + user_message
+        user_prompt = "At " + str(datetime.now(TZ_VN)) + f", user with ID {user_id} and nickname {user_nickname} said: " + user_message
         LogSystem().write('m',user_prompt)
 
         # Create new channel chat history/chat session and add system prompt in it if it has not existed yet
@@ -359,7 +362,7 @@ class BaseBot:
                 reply = await self.get_response(prompt=final_prompt, channel_id=channel_id, use_current_chat_session=True)
 
             # Log, save history, reply
-            formatted_reply = f"At {datetime.datetime.now()}, assistant {self.bot_name} said: {reply}"
+            formatted_reply = f"At {datetime.now(TZ_VN)}, assistant {self.bot_name} said: {reply}"
             LogSystem().write('m', formatted_reply)
 
             self.push_chat_history(channel_id=channel_id, user_prompt=user_prompt, response=reply)
@@ -428,7 +431,7 @@ class BaseBot:
         user_move_notification = ""
         if move_str:
             comment_part = f"and said: {user_comment}" if user_comment else "without saying anything."
-            user_move_notification = f"At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_display_name} made a move ({move_str}) {comment_part}\n"
+            user_move_notification = f"At " + str(datetime.now(TZ_VN)) + f", user with ID {user_id} and nickname {user_display_name} made a move ({move_str}) {comment_part}\n"
         # Create a board state notification
         board_state_notification = f"\nSystem Notification:\nHere's the state of the board based on Forsyth-Edwards Notation (FEN) format: {chess_manager.board_to_fen(None)}\n"
 
@@ -476,9 +479,9 @@ class BaseBot:
 
         # Build prompt
         if first_move:
-            prompt = "At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_nickname} invited you to play a chess game {comment_part}"
+            prompt = "At " + str(datetime.now(TZ_VN)) + f", user with ID {user_id} and nickname {user_nickname} invited you to play a chess game {comment_part}"
         else:
-            prompt = "At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_nickname} made a move ({user_move}) {comment_part}"
+            prompt = "At " + str(datetime.now(TZ_VN)) + f", user with ID {user_id} and nickname {user_nickname} made a move ({user_move}) {comment_part}"
         prompt += (f"\nSystem Instruction:\nHere's the state of the board based on Forsyth-Edwards Notation (FEN) format: {chess_manager.board_to_fen(None)}\n"
                     f"Make your move as " + bot_color + "\n"
                     f"Recommended best move(s):\n" + "".join(move_str + "\n" for move_str in formatted_best_moves))
@@ -608,7 +611,7 @@ class BaseBot:
             # User gets the first turn, show chess board, wait for user's reply
             self.ensure_chat_session(channel_id)
             comment_part = user_comment
-            prompt = "At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_display_name} invited you to play a chess game and said: {comment_part}"
+            prompt = "At " + str(datetime.now(TZ_VN)) + f", user with ID {user_id} and nickname {user_display_name} invited you to play a chess game and said: {comment_part}"
             bot_response = await self.get_response(prompt, channel_id, response_config=None, use_current_chat_session=True)
             board_img_bytestream = await asyncio.to_thread(
                 chess_manager.render_board_image,
@@ -688,7 +691,7 @@ class BaseBot:
         channel_id = interaction.channel.id
         del self.active_chess_game[target_channel_id]
         prompt = (
-            "At " + str(datetime.datetime.now()) + f", user with ID {user_id} and nickname {user_display_name} ended the chess game from channel {channel_id}\n"
+            "At " + str(datetime.now(TZ_VN)) + f", user with ID {user_id} and nickname {user_display_name} ended the chess game from channel {channel_id}\n"
             f"System Instruction:\nIf the person who ended the chess game is your chess opponent. Say something to them (make sure to call out for them, their user_id is {player_id}, call their nickname out loud by saying '<@{player_id}>').\n"
             f"If the person who ended the chess game is someone else, notify your opponent (make sure to call out for them) and tell them who ended the chess game (make sure to mention both ID and nickname) before saying bye."
         )
