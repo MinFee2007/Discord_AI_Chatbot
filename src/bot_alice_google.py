@@ -339,9 +339,10 @@ class Alice(GoogleBot):
             if (interaction.channel.id not in self.active_chess_game):
                 await interaction.response.send_message("There is no chess game currently taking place in this channel.", ephemeral=True)
                 return
-            elif(self.active_chess_game[interaction.channel.id]["player_id"] != interaction.user.id):
+            elif (self.active_chess_game[interaction.channel.id]["player_id"] != interaction.user.id):
                 await interaction.response.send_message("There is a chess game currently taking place in this channel but you are not the player.", ephemeral=True)
                 return
+            await interaction.response.defer(thinking=True)
             try:
                 await self.chess_surrender(interaction)
             except Exception as e:
