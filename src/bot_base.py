@@ -649,13 +649,14 @@ class BaseBot:
         if await self.check_chess_over(interaction, True):
             return
 
-    async def chess_surrender(self, interaction:discord.Interaction):
+    async def chess_surrender(self, interaction:discord.Interaction, msg:str|None=None):
         """Handle user's surrender in chess"""
         channel_id = interaction.channel.id
         user_display_name = interaction.user.display_name
+        comment_part = f"and said: {msg}" if msg else "without saying anything."
 
         del self.active_chess_game[channel_id]
-        reply = await self.get_response(f"System Notification: Your opponent {user_display_name} surrendered the chess game. Say something to them.", channel_id, use_current_chat_session=True)
+        reply = await self.get_response(f"System Notification: Your opponent {user_display_name} surrendered the chess game {comment_part}\nSay something to them.", channel_id, use_current_chat_session=True)
         if interaction.response.is_done():
             await interaction.followup.send(reply)
         else:

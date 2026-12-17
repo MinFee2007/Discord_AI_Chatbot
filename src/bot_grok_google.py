@@ -327,8 +327,9 @@ class Grok(GoogleBot):
                 await interaction.followup.send(f"{ERROR_MSG}: {e}", ephemeral=True)
                 LogSystem().write('e', f"User {interaction.user.name} got an error while making a move in a chess game with {self.bot_name} in channel {interaction.channel.id}: {e}")
 
-        @self.discord_bot.tree.command(name="chesssurrender", description="Surrender your current chess game")
-        async def chesssurrender(interaction: discord.Interaction):
+        @self.discord_bot.tree.command(name="chessresign", description="Resign your current chess game")
+        @app_commands.describe(comment="Say something to your bot such as your reason for resigning the chess game")
+        async def chessresign(interaction: discord.Interaction, comment: str|None = None):
             # Surrender in chess game
             if (not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG)):
                 return
@@ -340,9 +341,9 @@ class Grok(GoogleBot):
                 return
             await interaction.response.defer(thinking=True)
             try:
-                await self.chess_surrender(interaction)
+                await self.chess_surrender(interaction, comment)
             except Exception as e:
-                if await interaction.response.is_done():
+                if interaction.response.is_done():
                     await interaction.followup.send(f"{ERROR_MSG}: {e}", ephemeral=True)
                 else:
                     await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
