@@ -1,9 +1,13 @@
 import discord
 import random
 from discord import app_commands
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from src.system_log import LogSystem
 from src.bot_base import GoogleBot
+
+TZ_VN = ZoneInfo("Asia/Ho_Chi_Minh")
 
 class Grok(GoogleBot):
     def __init__(self):
@@ -377,14 +381,20 @@ class Grok(GoogleBot):
 
         # Usage: /searchx
         @self.discord_bot.tree.command(name="searchx", description="Tìm các bài đăng X dựa trên tìm kiếm của bạn")
-        @app_commands.describe(search_prompt="Nhập từ khóa tìm kiếm")
-        async def searchXpost(interaction: discord.Interaction, *, search_prompt: str):
+        @app_commands.describe(search_query="Nhập từ khóa tìm kiếm")
+        @app_commands.describe(username="Một hồ sơ X cụ thể mà bạn muốn tìm kiếm các bài đăng của họ (để trống nếu muốn tìm kiếm chung theo mặc định)")
+        @app_commands.describe(max_results="Số lượng bài viết cần tìm, tối đa 10 bài (để trống nếu muốn tìm mặc định 5 bài viết)")
+        async def searchXpost(interaction: discord.Interaction, username: str|None = None, max_results: int = 5, *, search_query: str):
             """Search for X post"""
             if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
                 return
-            prompts = [line.strip() for line in search_prompt.splitlines() if line.strip()][:3]
-            if not prompts:
+
+            if not search_query:
                 await interaction.response.send_message("Hãy nhập từ khóa tìm kiếm.", ephemeral=True)
+                return
+
+            if max_results < 1 or max_results > 10:
+                await interaction.response.send_message("Hãy nhập số lượng bài viết từ 1 tới 10.", ephemeral=True)
                 return
 
             await interaction.response.defer(thinking=True)
@@ -392,11 +402,10 @@ class Grok(GoogleBot):
                 f"Đang khởi chạy Apify Actor..."
             )
 
-            last_edit_elapsed = -30
-
+            last_edit_elapsed = -5
             async def update_status(state: str, elapsed: int, run_id: str):
                 nonlocal last_edit_elapsed
-                if state != "SUCCEEDED" and (elapsed - last_edit_elapsed) < 30:
+                if state != "SUCCEEDED" and (elapsed - last_edit_elapsed) < 5:
                     return
                 last_edit_elapsed = elapsed
                 try:
@@ -408,8 +417,8 @@ class Grok(GoogleBot):
                     pass
             
             try:
-                raw_items = await self.call_x_crawler_actor(prompts, on_progress=update_status)
-                grouped_posts = self._flatten_x_dataset_items(raw_items, prompts)
+                raw_items = await self.call_x_crawler_actor(search_query, username, max_results, on_progress=update_status)
+                grouped_posts = self._flatten_x_dataset_items(raw_items, search_query)
                 formatted_result = self.format_x_search_results(grouped_posts)
 
                 try:
@@ -418,6 +427,9 @@ class Grok(GoogleBot):
                     pass
 
                 for search, embeds in formatted_result.items():
+                    if len(embeds) == 0:
+                        await interaction.followup.send(f"Từ khóa tìm kiếm: {search}\nKhông tìm thấy bài đăng nào.")
+                        continue
                     await interaction.followup.send(f"Từ khóa tìm kiếm: {search}")
                     for embed in embeds:
                         await interaction.followup.send(embed=embed)
@@ -427,19 +439,30 @@ class Grok(GoogleBot):
                 LogSystem().write("e", f"Error in /searchx for user {interaction.user.name}: {e}")
                 await interaction.followup.send(f"{ERROR_MSG}: {e}")
 
-    def format_x_search_results(self, grouped_posts) -> dict[str:list[discord.Embed]]:
+    def format_x_search_results(self, grouped_posts:dict[str, list[dict]]) -> dict[str:list[discord.Embed]]:
         """Format the result {prompt: [posts]} into Discord embeds"""
-        formatted_result: dict[str:list[discord.Embed]] = {}
+        formatted_result: dict[str, list[discord.Embed]] = {}
         search_count = 1
         for search_prompt, posts in grouped_posts.items():
             post_count = 1
             embeds:list[discord.Embed] = []
             for post in posts:
-                embed = discord.Embed(color=discord.Color.dark_red(), title=f"Bài đăng thứ {post_count}:")
-                embed.add_field(name="Thời gian đăng: ", value=f"{post["post_time"]} (đăng lúc {post["time_of_posting"]})", inline=False)
-                embed.add_field(name="Nội dung", value=f"{post["text"]}", inline=False)
-                embed.add_field(name="Tác giả", value=f"[**{post["author_name"]}**]({post["author_link"]})")
-                embed.add_field(name="Đường dẫn", value=f"[**Nhấp vào đây**]({post["link"]})")
+                post_time_local = "N/A"
+                post_time_utc = post.get("createdAt","N/A")
+                if not post_time_utc == "N/A":
+                    utc_dt = datetime.fromisoformat(post_time_utc)
+                    post_time_local = utc_dt.astimezone(TZ_VN).strftime("%H:%M:%S %d-%m-%Y UTC+7")
+
+                embed = discord.Embed(color=discord.Color.dark_red(), title=f"Post no. {post_count}:")
+                embed.add_field(name="Giờ đăng", value=f"{post_time_local}", inline=False)
+                embed.add_field(name="Nội dung", value=f"{post.get("text","N/A")}", inline=False)
+                embed.add_field(name="Tác giả", value=f"[**{post.get("username","N/A")}**]({post.get("userUrl","N/A")})")
+                embed.add_field(name="Đường dẫn bài đăng", value=f"[**Click here**]({post.get("permalink","N/A")})")
+                embed.add_field(name="Lượt chia sẻ", value=f"{post.get("retweets")}", inline=False)
+                embed.add_field(name="Lượt chia sẻ kèm bình luận", value=f"{post.get("quotes")}")
+                embed.add_field(name="Lượt thích", value=f"{post.get("likes")}", inline=False)
+                embed.add_field(name="Lượt xem", value=f"{post.get("views")}")
+                embed.add_field(name="Bình luận", value=f"{post.get("comments")}")
                 embeds.append(embed)
                 post_count += 1
             formatted_result[search_prompt] = embeds

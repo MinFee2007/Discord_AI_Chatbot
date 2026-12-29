@@ -380,13 +380,19 @@ class Alice(GoogleBot):
                 LogSystem().write('e',f"User {interaction.user.name} got an error stopping {self.bot_name}'s chess game in channel {target_channel_id}: {e}")
 
         @self.discord_bot.tree.command(name="searchx", description="Find some X posts based on your search prompts")
-        @app_commands.describe(search_prompt="Your search prompt")
-        async def searchXpost(interaction: discord.Interaction, *, search_prompt: str):
+        @app_commands.describe(search_query="Your search query")
+        @app_commands.describe(username="A specific X profile that you want to search for their posts (leave blank for general search by default)")
+        @app_commands.describe(max_results="Number of posts to be found, up to 10 posts (leave blank to search for 5 posts by default)")
+        async def searchXpost(interaction: discord.Interaction, username: str|None = None, max_results: int = 5, *, search_query: str):
             if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
                 return
-            prompts = [line.strip() for line in search_prompt.splitlines() if line.strip()][:3]
-            if not prompts:
+
+            if not search_query:
                 await interaction.response.send_message("Please input your search prompt.", ephemeral=True)
+                return
+
+            if max_results < 1 or max_results > 10:
+                await interaction.response.send_message("Please input max results from 1 to 10.", ephemeral=True)
                 return
 
             await interaction.response.defer(thinking=True)
@@ -394,11 +400,10 @@ class Alice(GoogleBot):
                 f"Starting Apify Actor..."
             )
 
-            last_edit_elapsed = -30
-
+            last_edit_elapsed = -5
             async def update_status(state: str, elapsed: int, run_id: str):
                 nonlocal last_edit_elapsed
-                if state != "SUCCEEDED" and (elapsed - last_edit_elapsed) < 30:
+                if state != "SUCCEEDED" and (elapsed - last_edit_elapsed) < 5:
                     return
                 last_edit_elapsed = elapsed
                 try:
@@ -410,8 +415,8 @@ class Alice(GoogleBot):
                     pass
             
             try:
-                raw_items = await self.call_x_crawler_actor(prompts, on_progress=update_status)
-                grouped_posts = self._flatten_x_dataset_items(raw_items, prompts)
+                raw_items = await self.call_x_crawler_actor(search_query, username, max_results, on_progress=update_status)
+                grouped_posts = self._flatten_x_dataset_items(raw_items, search_query)
                 formatted_result = self.format_x_search_results(grouped_posts)
 
                 try:
@@ -420,6 +425,9 @@ class Alice(GoogleBot):
                     pass
 
                 for search, embeds in formatted_result.items():
+                    if len(embeds) == 0:
+                        await interaction.followup.send(f"Search prompt: {search}\nNo posts found.")
+                        continue
                     await interaction.followup.send(f"Search prompt: {search}")
                     for embed in embeds:
                         await interaction.followup.send(embed=embed)

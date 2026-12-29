@@ -6,12 +6,12 @@ import requests
 import chess
 import re
 import random
-import aiohttp
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from discord.ext import commands
 from google import genai
 from google.genai import types, chats, errors
+from apify_client import ApifyClientAsync
 
 from src.system_log import LogSystem
 from utility.output_weather import WeatherRequest
@@ -751,134 +751,110 @@ class BaseBot:
 
         return prompts[:3]
 
-    async def call_x_crawler_actor(self, search_prompts: list[str], poll_interval: float=5.0, max_wait_seconds: float=600.0, on_progress=None) -> list[dict]:
+    async def call_x_crawler_actor(self, search_query: str, username: str|None=None, maxItems: int=5, poll_interval: float=5.0, max_wait_seconds: float=600.0, on_progress=None) -> list[dict]:
         """Start Apify Actor run asynchronously, poll until finished, and fetch dataset items"""
         apify_token = os.getenv("APIFY_TOKEN")
-        apify_actor_id = os.getenv("APIFY_ACTOR_ID")
-        if not apify_token or not apify_actor_id:
-            raise RuntimeError("Missing APIFY_TOKEN or APIFY_ACTOR_ID in environment variables")
+        client = ApifyClientAsync(apify_token)
+        if not apify_token or not client:
+            raise RuntimeError("Missing APIFY_TOKEN in environment variables")
 
-        # Define Apify API POST request to start the Actor's crawling process
-        start_url = f"https://api.apify.com/v2/acts/{apify_actor_id}/runs"
-        params = {"token": apify_token}
-        payload = {"search_prompts": search_prompts[:3]}
-
-        # Set up aiohttp client
-        req_timeout = aiohttp.ClientTimeout(total=30)
+        # Define Actor's input
+        run_input = {
+            "query": search_query,                      # Search query
+            "maxItems": maxItems,                       # Max number of result
+            # "media": "include",                       # Media filter
+        }
+        if username:
+            run_input["username"] = username            # Username filter
+        
+        # Set up time
         loop = asyncio.get_running_loop()
         start_time = loop.time()
         deadline = start_time + max_wait_seconds
 
         # Start the process of interacting with Apify Actor
-        async with aiohttp.ClientSession(timeout=req_timeout) as session:
-            # Call to start Actor via HTTP POST request
-            async with session.post(start_url, params=params, json=payload) as resp:
-                if resp.status not in (200, 201):
-                    err_text = await resp.text()
-                    raise RuntimeError(f"Failed to start Apify Actor ({resp.status}): {err_text}")
-                start_json: dict = await resp.json()
+        # Call to start Actor
+        run = await client.actor("igolaizola/x-twitter-scraper-ppe").start(
+            run_input=run_input,
+            max_total_charge_usd=1.00, # Limit run cost to 1.00$
+        )
 
-            # Get the current run ID and dataset ID to check for run status
-            run_data = start_json.get("data") or {}
-            run_id = run_data.get("id")
-            dataset_id = run_data.get("defaultDatasetId")
-            if not run_id or not dataset_id:
-                raise RuntimeError(f"Invalid Apify run response: {start_json}")
+        # Get the current run ID and dataset ID to check for run status
+        # run_id = run["id"]
+        # dataset_id = run["defaultDatasetId"]
+        run_id = run.id
+        dataset_id = run.default_dataset_id
+        if not run_id or not dataset_id:
+            raise RuntimeError(f"Invalid Apify run response: {run}")
 
-            # on_progress shall be a function object that would be used for notifying about the crawling process in Discord
-            # Initial call to notify the start of the crawling process
-            if callable(on_progress):
-                await on_progress("RUNNING", 0, run_id)
+        # on_progress shall be a function object that would be used for notifying about the crawling process in Discord
+        # Initial call to notify the start of the crawling process
+        if callable(on_progress):
+            await on_progress("RUNNING", 0, run_id)
 
-            # Update Apify Actor status while running
-            status_url = f"https://api.apify.com/v2/actor-runs/{run_id}"
-            while True:
-                if loop.time() >= deadline:
-                    raise TimeoutError(f"Apify Actor run {run_id} exceeded max wait time ({max_wait_seconds}s)")
+        # Update Apify Actor status while running
+        while True:
+            if loop.time() >= deadline:
+                raise TimeoutError(f"Apify Actor run {run_id} exceeded max wait time ({max_wait_seconds}s)")
 
-                await asyncio.sleep(poll_interval)
-                # Get status via HTTP GET request
-                async with session.get(status_url, params=params) as resp:
-                    if resp.status != 200:
-                        err_text = await resp.text()
-                        raise RuntimeError(f"Failed to poll Apify run {run_id} ({resp.status}): {err_text}")
-                    status_json: dict = await resp.json()
-                # Get run status
-                run_info = status_json.get("data") or {}
-                status = run_info.get("status")
-                # Get elapsed time since the start of the process
-                elapsed = int(loop.time() - start_time)
+            await asyncio.sleep(poll_interval)
 
-                if status == "SUCCEEDED":
-                    if callable(on_progress):
-                        await on_progress("SUCCEEDED", elapsed, run_id)
-                    break
-                if status in ("FAILED", "ABORTED", "TIMED-OUT", "TIMING-OUT"):
-                    raise RuntimeError(f"Apify Actor run {run_id} ended with status: {status}")
+            # Get run info and run status
+            run_info = await client.run(run_id).get()
+            status = run_info.status
 
+            # Get elapsed time since the start of the process
+            elapsed = int(loop.time() - start_time)
+
+            if status == "SUCCEEDED":
                 if callable(on_progress):
-                    await on_progress(status or "RUNNING", elapsed, run_id)
+                    await on_progress("SUCCEEDED", elapsed, run_id)
+                break
+            if status in ("FAILED", "ABORTED", "TIMED-OUT", "TIMING-OUT"):
+                raise RuntimeError(f"Apify Actor run {run_id} ended with status: {status}")
 
-            # Get and return crawl result
-            dataset_url = f"https://api.apify.com/v2/datasets/{dataset_id}/items"
-            # Get crawl result through HTTP GET request
-            async with session.get(dataset_url, params={"token": apify_token}) as resp:
-                if resp.status != 200:
-                    err_text = await resp.text()
-                    raise RuntimeError(f"Failed to fetch Apify dataset {dataset_id} ({resp.status}): {err_text}")
-                items = await resp.json()
-                return items if isinstance(items, list) else []
+            if callable(on_progress):
+                await on_progress(status or "RUNNING", elapsed, run_id)
 
-    def _flatten_x_dataset_items(self, items: list[dict], requested_prompts: list[str]) -> dict[str, list[dict]]:
-        """Format output from Actor.push_data(crawl_data) to {prompt: [posts]}"""
-        grouped: dict[str, list[dict]] = {p: [] for p in requested_prompts}
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            for prompt_key, posts in item.items():
-                if not isinstance(posts, list):
-                    continue
-                if prompt_key not in grouped:
-                    grouped[prompt_key] = []
-                grouped[prompt_key].extend(p for p in posts if isinstance(p, dict))
+        # Get and return crawl result
+        items = [item async for item in client.dataset(dataset_id).iterate_items()]
+        return items if items else []
+
+    def _flatten_x_dataset_items(self, items: list[dict], search_query: str) -> dict[str, list[dict]]:
+        """Format output from Actor's return data to {query: [post_data]}"""
+        grouped: dict[str, list[dict]] = {search_query: []}
+        grouped[search_query].extend(items)
         return grouped
 
     def format_x_search_results(self, grouped_posts:dict[str, list[dict]]) -> dict[str:list[discord.Embed]]:
         """Format the result {prompt: [posts]} into Discord embeds"""
-        formatted_result: dict[str:list[discord.Embed]] = {}
+        formatted_result: dict[str, list[discord.Embed]] = {}
         search_count = 1
         for search_prompt, posts in grouped_posts.items():
             post_count = 1
             embeds:list[discord.Embed] = []
             for post in posts:
+                post_time_local = "N/A"
+                post_time_utc = post.get("createdAt","N/A")
+                if not post_time_utc == "N/A":
+                    utc_dt = datetime.fromisoformat(post_time_utc)
+                    post_time_local = utc_dt.astimezone(TZ_VN).strftime("%H:%M:%S %d-%m-%Y UTC+7")
+
                 embed = discord.Embed(color=discord.Color.dark_red(), title=f"Post no. {post_count}:")
-                embed.add_field(name="Post time", value=f"{post.get("post_time", "N/A")} (post in {post.get("time_of_posting","N/A")})", inline=False)
+                embed.add_field(name="Post time", value=f"{post_time_local}", inline=False)
                 embed.add_field(name="Content", value=f"{post.get("text","N/A")}", inline=False)
-                embed.add_field(name="Author", value=f"[**{post.get("author_name","N/A")}**]({post.get("author_link","N/A")})")
-                embed.add_field(name="Link", value=f"[**Click here**]({post.get("link","N/A")})")
+                embed.add_field(name="Author", value=f"[**{post.get("username","N/A")}**]({post.get("userUrl","N/A")})")
+                embed.add_field(name="Link", value=f"[**Click here**]({post.get("permalink","N/A")})")
+                embed.add_field(name="Retweets", value=f"{post.get("retweets")}", inline=False)
+                embed.add_field(name="Quotes", value=f"{post.get("quotes")}")
+                embed.add_field(name="Likes", value=f"{post.get("likes")}", inline=False)
+                embed.add_field(name="Views", value=f"{post.get("views")}")
+                embed.add_field(name="Comments", value=f"{post.get("comments")}")
                 embeds.append(embed)
                 post_count += 1
             formatted_result[search_prompt] = embeds
             search_count += 1
         return formatted_result
-    
-    # def format_x_search_results(self, grouped_posts: dict[str, list[dict]]) -> str:
-    #     """Format the result {prompt: [posts]} into Discord text"""
-    #     search_count = 1
-    #     reply = ""
-    #     for search_prompt, posts in grouped_posts.items():
-    #         reply += f"# SEARCH PROMPT NO.{search_count}: {search_prompt}\n"
-    #         post_count = 1
-    #         for post in posts:
-    #             reply += f"## Post no.{post_count}:\n"
-    #             reply += f"-> Post time: {post["post_time"]} ({post["time_of_posting"]})\n"
-    #             reply += f"-> Post text: {post["text"]}\n"
-    #             reply += f"-> Post author: [**{post["author_name"]}**]({post["author_link"]})\n"
-    #             reply += f"-> Post link: [**Click here**]({post["link"]})\n"
-    #             post_count += 1
-    #         reply += "\n"
-    #         search_count += 1
-    #     return reply
 
     async def search_x(self, message: discord.Message):
         """Search for posts on X via Apify Actor and reply on Discord"""
