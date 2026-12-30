@@ -795,7 +795,7 @@ class BaseBot:
         run_input = {
             "query": search_query,                      # Search query
             "maxItems": maxItems,                       # Max number of result
-            "minLikes": minLikes                        # Minimum likes per tweet
+            # "minLikes": minLikes                        # Minimum likes per tweet
             # "media": "include",                       # Media filter
         }
         if username:

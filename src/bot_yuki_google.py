@@ -425,7 +425,7 @@ class Yuki(GoogleBot):
         @app_commands.describe(search_query="Nhập từ khóa tìm kiếm")
         @app_commands.describe(username="Một hồ sơ X cụ thể mà bạn muốn tìm kiếm các bài đăng của họ (để trống nếu muốn tìm kiếm chung theo mặc định)")
         @app_commands.describe(max_results="Số lượng bài viết cần tìm, tối đa 10 bài (để trống nếu muốn tìm mặc định 5 bài viết)")
-        @app_commands.describe(min_likes="Lọc các bài viết có lượng likes thấp hơn tham số này (để trống sẽ đặt giá trị mặc định là 100)")
+        @app_commands.describe(min_likes="(KHÔNG HOẠT ĐỘNG) Lọc các bài viết có lượng likes thấp hơn tham số này (để trống sẽ đặt giá trị mặc định là 100)")
         async def searchXpost(interaction: discord.Interaction, username: str|None = None, max_results: int = 5, min_likes: int = 100, *, search_query: str):
             """Search for X post"""
             if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):

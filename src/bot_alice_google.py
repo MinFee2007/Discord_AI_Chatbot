@@ -409,7 +409,7 @@ class Alice(GoogleBot):
         @app_commands.describe(search_query="Your search query")
         @app_commands.describe(username="A specific X profile that you want to search for their posts (leave blank for general search by default)")
         @app_commands.describe(max_results="Number of posts to be found, up to 10 posts (leave blank to search for 5 posts by default)")
-        @app_commands.describe(min_likes="Filter out posts with a number of likes lower than this parameter (leave blank to set a default value of 100)")
+        @app_commands.describe(min_likes="(NOT WORKING) Filter out posts with a number of likes lower than this parameter (leave blank to set a default value of 100)")
         async def searchXpost(interaction: discord.Interaction, username: str|None = None, max_results: int = 5, min_likes: int = 100, *, search_query: str):
             if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
                 return
