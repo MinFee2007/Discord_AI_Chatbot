@@ -252,11 +252,16 @@ class Yuki(GoogleBot):
 
         @self.discord_bot.tree.command(name="addmod", description="Gán vai trò moderator cho một người")
         @app_commands.describe(user_id="ID của người được gán vai trò mod")
-        async def addmod(interaction: discord.Interaction, user_id: int):
+        async def addmod(interaction: discord.Interaction, user_id: str): # For some reason, Discord doesn't allow long int input
             if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
                 return
             try:
-                self.add_mod(user_id)
+                try:
+                    user_id_int = int(user_id)
+                except Exception as e:
+                    await interaction.response.send_message(f"{ERROR_MSG}: Hãy nhập số ID hợp lệ", ephemeral=True)
+                    return
+                self.add_mod(user_id_int)
                 await interaction.response.send_message(f"Đã thêm vai trò moderator cho người dùng {user_id}")
                 LogSystem().write('n', f"User {interaction.user.name} added moderation role to user {user_id}")
             except Exception as e:
@@ -265,11 +270,16 @@ class Yuki(GoogleBot):
 
         @self.discord_bot.tree.command(name="removemod", description="Xóa vai trò moderator của một người")
         @app_commands.describe(user_id="ID của người bị xóa vai trò mod")
-        async def removemod(interaction: discord.Interaction, user_id: int):
+        async def removemod(interaction: discord.Interaction, user_id: str): # For some reason, Discord doesn't allow long int input
             if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
                 return
             try:
-                self.remove_mod(user_id)
+                try:
+                    user_id_int = int(user_id)
+                except Exception as e:
+                    await interaction.response.send_message(f"{ERROR_MSG}: Hãy nhập số ID hợp lệ", ephemeral=True)
+                    return
+                self.remove_mod(user_id_int)
                 await interaction.response.send_message(f"Đã xóa vai trò moderator khỏi người dùng {user_id}")
                 LogSystem().write('n', f"User {interaction.user.name} removed moderation role to user {user_id}")
             except Exception as e:
