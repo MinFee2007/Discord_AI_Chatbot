@@ -252,7 +252,7 @@ class Yuki(GoogleBot):
 
         @self.discord_bot.tree.command(name="addmod", description="Gán vai trò moderator cho một người")
         @app_commands.describe(user_id="ID của người được gán vai trò mod")
-        async def addmod(interaction: discord.Interaction, user_id: str): # For some reason, Discord doesn't allow long int input
+        async def addmod(interaction: discord.Interaction, user_id: str): # For some reason, Discord doesn't allow long int input so I set this parameter data type into str
             if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
                 return
             try:
@@ -270,7 +270,7 @@ class Yuki(GoogleBot):
 
         @self.discord_bot.tree.command(name="removemod", description="Xóa vai trò moderator của một người")
         @app_commands.describe(user_id="ID của người bị xóa vai trò mod")
-        async def removemod(interaction: discord.Interaction, user_id: str): # For some reason, Discord doesn't allow long int input
+        async def removemod(interaction: discord.Interaction, user_id: str): # For some reason, Discord doesn't allow long int input so I set this parameter data type into str
             if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
                 return
             try:

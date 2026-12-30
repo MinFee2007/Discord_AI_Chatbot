@@ -237,11 +237,16 @@ class Alice(GoogleBot):
 
         @self.discord_bot.tree.command(name="addmod", description="Give moderator role to someone")
         @app_commands.describe(user_id="User ID of the person whom you will give the mod role to")
-        async def addmod(interaction: discord.Interaction, user_id: int):
+        async def addmod(interaction: discord.Interaction, user_id: str): # For some reason, Discord doesn't allow long int input so I set this parameter data type into str
             if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
                 return
             try:
-                self.add_mod(user_id)
+                try:
+                    user_id_int = int(user_id)
+                except Exception as e:
+                    await interaction.response.send_message(f"{ERROR_MSG}: Please input a valid ID", ephemeral=True)
+                    return
+                self.add_mod(user_id_int)
                 await interaction.response.send_message(f"Added moderator role to user {user_id}")
                 LogSystem().write('n', f"User {interaction.user.name} added moderation role to user {user_id}")
             except Exception as e:
@@ -250,11 +255,16 @@ class Alice(GoogleBot):
 
         @self.discord_bot.tree.command(name="removemod", description="Remove moderator role from someone")
         @app_commands.describe(user_id="User ID of the person whom you will remove the mod role from")
-        async def removemod(interaction: discord.Interaction, user_id: int):
+        async def removemod(interaction: discord.Interaction, user_id: str): # For some reason, Discord doesn't allow long int input so I set this parameter data type into str
             if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
                 return
             try:
-                self.remove_mod(user_id)
+                try:
+                    user_id_int = int(user_id)
+                except Exception as e:
+                    await interaction.response.send_message(f"{ERROR_MSG}: Hãy nhập số ID hợp lệ", ephemeral=True)
+                    return
+                self.remove_mod(user_id_int)
                 await interaction.response.send_message(f"Removed moderator role from user {user_id}")
                 LogSystem().write('n', f"User {interaction.user.name} removed moderation role to user {user_id}")
             except Exception as e:
