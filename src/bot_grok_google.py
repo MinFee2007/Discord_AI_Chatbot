@@ -47,7 +47,7 @@ class Grok(GoogleBot):
                 # Botchat features
                 if not await self.can_execute_action(message, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
                     return
-                if " thời tiết " in message.content.lower():
+                if ("thời tiết" in message.content.lower()) or ("weather" in message.content.lower()):
                     # Weather forecasting
                     try:
                         await self.weather_forecast(message=message)
