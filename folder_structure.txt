@@ -7,7 +7,7 @@ Project_DiscordBot
      ├── bot_alice_forbidden_user.txt
      ├── bot_alice_permission_cmd.txt
      ├── bot_grok_forbidden_channel.txt
-     ├── bot_grok_forbidden_cuser.txt
+     ├── bot_grok_forbidden_user.txt
      └── bot_grok_permission_cmd.txt
 ├── prompts/
      ├── bot_alice_sysprompt.txt
