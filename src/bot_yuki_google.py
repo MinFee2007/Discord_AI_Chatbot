@@ -250,6 +250,32 @@ class Yuki(GoogleBot):
                 await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
                 LogSystem().write('e', f"User {interaction.user.name} got an error while unblocking user {target_user_id} from using {self.bot_name}: {e}")
 
+        @self.discord_bot.tree.command(name="addmod", description="Gán vai trò moderator cho một người")
+        @app_commands.describe(user_id="ID của người được gán vai trò mod")
+        async def addmod(interaction: discord.Interaction, user_id: int):
+            if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
+                return
+            try:
+                self.add_mod(user_id)
+                await interaction.response.send_message(f"Đã thêm vai trò moderator cho người dùng {user_id}")
+                LogSystem().write('n', f"User {interaction.user.name} added moderation role to user {user_id}")
+            except Exception as e:
+                await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('n', f"User {interaction.user.name} got an error adding moderator role: {e}")
+
+        @self.discord_bot.tree.command(name="removemod", description="Xóa vai trò moderator của một người")
+        @app_commands.describe(user_id="ID của người bị xóa vai trò mod")
+        async def removemod(interaction: discord.Interaction, user_id: int):
+            if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
+                return
+            try:
+                self.remove_mod(user_id)
+                await interaction.response.send_message(f"Đã xóa vai trò moderator khỏi người dùng {user_id}")
+                LogSystem().write('n', f"User {interaction.user.name} removed moderation role to user {user_id}")
+            except Exception as e:
+                await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('n', f"User {interaction.user.name} got an error removing moderator role: {e}")
+        
         @self.discord_bot.tree.command(name="configchess", description="Configure the bot's chess engine in a specific channel")
         @app_commands.describe(channel_id="The channel ID whose the bot's chess engine is to be configured (type 'here' for this channel)")
         @app_commands.describe(max_depth="The depth limit for the chess engine (accept value from 1 to 20, default 20)")
@@ -399,7 +425,8 @@ class Yuki(GoogleBot):
         @app_commands.describe(search_query="Nhập từ khóa tìm kiếm")
         @app_commands.describe(username="Một hồ sơ X cụ thể mà bạn muốn tìm kiếm các bài đăng của họ (để trống nếu muốn tìm kiếm chung theo mặc định)")
         @app_commands.describe(max_results="Số lượng bài viết cần tìm, tối đa 10 bài (để trống nếu muốn tìm mặc định 5 bài viết)")
-        async def searchXpost(interaction: discord.Interaction, username: str|None = None, max_results: int = 5, *, search_query: str):
+        @app_commands.describe(min_likes="Lọc các bài viết có lượng likes thấp hơn tham số này (để trống sẽ đặt giá trị mặc định là 100)")
+        async def searchXpost(interaction: discord.Interaction, username: str|None = None, max_results: int = 5, min_likes: int = 100, *, search_query: str):
             """Search for X post"""
             if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
                 return
@@ -432,7 +459,7 @@ class Yuki(GoogleBot):
                     pass
             
             try:
-                raw_items = await self.call_x_crawler_actor(search_query, username, max_results, on_progress=update_status)
+                raw_items = await self.call_x_crawler_actor(search_query, username, max_results, min_likes, on_progress=update_status)
                 grouped_posts = self._flatten_x_dataset_items(raw_items, search_query)
                 formatted_result = self.format_x_search_results(grouped_posts)
 

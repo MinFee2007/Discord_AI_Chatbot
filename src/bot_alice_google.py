@@ -235,6 +235,32 @@ class Alice(GoogleBot):
                 await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
                 LogSystem().write('e', f"User {interaction.user.name} got an error while unblocking user {target_user_id} from using {self.bot_name}: {e}")
 
+        @self.discord_bot.tree.command(name="addmod", description="Give moderator role to someone")
+        @app_commands.describe(user_id="User ID of the person whom you will give the mod role to")
+        async def addmod(interaction: discord.Interaction, user_id: int):
+            if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
+                return
+            try:
+                self.add_mod(user_id)
+                await interaction.response.send_message(f"Added moderator role to user {user_id}")
+                LogSystem().write('n', f"User {interaction.user.name} added moderation role to user {user_id}")
+            except Exception as e:
+                await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('n', f"User {interaction.user.name} got an error adding moderator role: {e}")
+
+        @self.discord_bot.tree.command(name="removemod", description="Remove moderator role from someone")
+        @app_commands.describe(user_id="User ID of the person whom you will remove the mod role from")
+        async def removemod(interaction: discord.Interaction, user_id: int):
+            if not await self.can_execute_action(interaction, "admin", False, INVALID_PERMISSION_MSG):
+                return
+            try:
+                self.remove_mod(user_id)
+                await interaction.response.send_message(f"Removed moderator role from user {user_id}")
+                LogSystem().write('n', f"User {interaction.user.name} removed moderation role to user {user_id}")
+            except Exception as e:
+                await interaction.response.send_message(f"{ERROR_MSG}: {e}", ephemeral=True)
+                LogSystem().write('n', f"User {interaction.user.name} got an error removing moderator role: {e}")
+
         @self.discord_bot.tree.command(name="configchess", description="Configure the bot's chess engine in a specific channel")
         @app_commands.describe(channel_id="The channel ID whose the bot's chess engine is to be configured (type 'here' for this channel)")
         @app_commands.describe(max_depth="The depth limit for the chess engine (accept value from 1 to 20, default 20)")
@@ -383,7 +409,8 @@ class Alice(GoogleBot):
         @app_commands.describe(search_query="Your search query")
         @app_commands.describe(username="A specific X profile that you want to search for their posts (leave blank for general search by default)")
         @app_commands.describe(max_results="Number of posts to be found, up to 10 posts (leave blank to search for 5 posts by default)")
-        async def searchXpost(interaction: discord.Interaction, username: str|None = None, max_results: int = 5, *, search_query: str):
+        @app_commands.describe(min_likes="Filter out posts with a number of likes lower than this parameter (leave blank to set a default value of 100)")
+        async def searchXpost(interaction: discord.Interaction, username: str|None = None, max_results: int = 5, min_likes: int = 100, *, search_query: str):
             if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
                 return
 
@@ -415,7 +442,7 @@ class Alice(GoogleBot):
                     pass
             
             try:
-                raw_items = await self.call_x_crawler_actor(search_query, username, max_results, on_progress=update_status)
+                raw_items = await self.call_x_crawler_actor(search_query, username, max_results, min_likes, on_progress=update_status)
                 grouped_posts = self._flatten_x_dataset_items(raw_items, search_query)
                 formatted_result = self.format_x_search_results(grouped_posts)
 

@@ -8,15 +8,20 @@ Project_DiscordBot
      ├── bot_alice_permission_cmd.txt
      ├── bot_grok_forbidden_channel.txt
      ├── bot_grok_forbidden_user.txt
-     └── bot_grok_permission_cmd.txt
+     ├── bot_grok_permission_cmd.txt
+     ├── bot_yuki_forbidden_channel.txt
+     ├── bot_yuki_forbidden_user.txt
+     └── bot_yuki_permission_cmd.txt
 ├── prompts/
      ├── bot_alice_sysprompt.txt
+     ├── bot_yuki_sysprompt.txt
      └── bot_grok_sysprompt.txt
 ├── src/
      ├── bot_alice_google.py
      ├── bot_alice_ollama.py
      ├── bot_base.py
      ├── bot_grok_google.py
+     ├── bot_yuki_google.py
      ├── manager.py
      └── system_log.py
 ├── utility/

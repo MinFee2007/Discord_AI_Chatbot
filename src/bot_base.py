@@ -54,19 +54,22 @@ class BaseBot:
         self.pull_history_file()
 
         # Get user(s) with command permission
-        with open(self.permission_filepath,"r",encoding="utf-8") as file:
-            for id in file:
-                self.bot_permission_users.append(int(id.strip()))
+        if os.path.exists(self.permission_filepath) and os.path.isfile(self.permission_filepath):
+            with open(self.permission_filepath,"r",encoding="utf-8") as file:
+                for id in file:
+                    self.bot_permission_users.append(int(id.strip()))
 
         # Get forbidden channels which the bot are not allowed to operate in
-        with open(self.forbidden_channels_filepath,"r",encoding="utf-8") as file:
-            for id in file:
-                self.forbidden_channels.append(int(id.strip()))
+        if os.path.exists(self.forbidden_channels_filepath) and os.path.isfile(self.forbidden_channels_filepath):
+            with open(self.forbidden_channels_filepath,"r",encoding="utf-8") as file:
+                for id in file:
+                    self.forbidden_channels.append(int(id.strip()))
 
         # Get forbidden user(s)
-        with open(self.forbidden_users_filepath,"r",encoding="utf-8") as file:
-            for id in file:
-                self.forbidden_users.append(int(id.strip()))
+        if os.path.exists(self.forbidden_users_filepath) and os.path.isfile(self.forbidden_users_filepath):
+            with open(self.forbidden_users_filepath,"r",encoding="utf-8") as file:
+                for id in file:
+                    self.forbidden_users.append(int(id.strip()))
 
     def check_admin_permission(self, author: discord.User | discord.Member):
         if len(self.bot_permission_users) > 0 and (author.id == self.bot_permission_users[0]):
@@ -212,6 +215,36 @@ class BaseBot:
             with open(self.forbidden_users_filepath,"w",encoding="utf-8") as file:
                 for id in self.forbidden_users:
                     file.write(f"{id}\n")
+
+    def add_mod(self, user_id:int):
+        """Add the moderator role to a user"""
+        if len(self.bot_permission_users) == 0:
+            self.bot_permission_users.append(0) # Avoid adding administrator role
+        self.bot_permission_users.append(user_id)
+        dir_name = os.path.dirname(self.permission_filepath)
+        if dir_name:
+            os.makedirs(dir_name, exist_ok=True)
+        with open(self.permission_filepath, 'w', encoding='utf-8') as file:
+            for id in self.bot_permission_users:
+                file.write(f"{id}\n")
+
+    def remove_mod(self, user_id:int):
+        """Remove the moderator role from a user"""
+        found = False
+        for i, id in enumerate(self.bot_permission_users):
+            if user_id == id:
+                found = True
+                if i == 0:
+                    self.bot_permission_users[0] = 0 # Set administrator role empty
+                else:
+                    self.bot_permission_users.pop(i)
+                break
+        if found:
+            with open(self.permission_filepath,'w',encoding="utf-8") as file:
+                for id in self.bot_permission_users:
+                    file.write(f"{id}\n")
+            return
+        raise Exception("Unable to find user ID in permission user list")
 
     def handle_user_message(self, message: discord.Message) -> str:
         """Handle user message"""
@@ -751,7 +784,7 @@ class BaseBot:
 
         return prompts[:3]
 
-    async def call_x_crawler_actor(self, search_query: str, username: str|None=None, maxItems: int=5, poll_interval: float=5.0, max_wait_seconds: float=600.0, on_progress=None) -> list[dict]:
+    async def call_x_crawler_actor(self, search_query: str, username: str|None=None, maxItems: int=5, minLikes: int=100, poll_interval: float=5.0, max_wait_seconds: float=600.0, on_progress=None) -> list[dict]:
         """Start Apify Actor run asynchronously, poll until finished, and fetch dataset items"""
         apify_token = os.getenv("APIFY_TOKEN")
         client = ApifyClientAsync(apify_token)
@@ -762,6 +795,7 @@ class BaseBot:
         run_input = {
             "query": search_query,                      # Search query
             "maxItems": maxItems,                       # Max number of result
+            "minLikes": minLikes                        # Minimum likes per tweet
             # "media": "include",                       # Media filter
         }
         if username:
