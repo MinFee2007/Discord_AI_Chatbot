@@ -1,9 +1,10 @@
 import discord
 import random
+import wavelink
 from discord import app_commands
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
+from utility.manager_music import MusicManager
 from src.system_log import LogSystem
 from src.bot_base import GoogleBot
 
@@ -27,6 +28,96 @@ class Grok(GoogleBot):
         INVALID_PERMISSION_MSG = "Bạn không có quyền hạn truy cập lệnh này"
         SLEEP_MSG = "Tôi đang trong chế độ ngủ"
 
+        self.music_manager = MusicManager()
+        self.music_text_channels: dict[int, discord.abc.Messageable] = {}
+        self._music_node_connecting = False
+        music_group = app_commands.Group(name="music", description="Phát nhạc")
+
+        @self.discord_bot.event
+        async def on_wavelink_node_ready(payload: wavelink.NodeReadyEventPayload):
+            LogSystem().write("n", f"Wavelink node ready for {self.bot_name}: {payload.node.identifier}")
+
+        @self.discord_bot.event
+        async def on_wavelink_track_end(payload: wavelink.TrackEndEventPayload):
+            await self.music_manager.handle_track_end(payload)
+
+        @self.discord_bot.event
+        async def on_wavelink_track_exception(payload: wavelink.TrackExceptionEventPayload):
+            guild_id = payload.player.guild.id if payload.player and payload.player.guild else None
+            ch = self.music_text_channels.get(guild_id) if guild_id else None
+            await self.music_manager.handle_track_exception(payload, ch)
+
+        @music_group.command(name="play", description="Tìm bài hát trên SoundCloud hoặc phát link HTTP/SoundCloud")
+        @app_commands.describe(query="Tên bài hát hoặc URL (SoundCloud / HTTP audio stream)")
+        async def music_play(interaction: discord.Interaction, *, query: str):
+            if not await self.can_execute_action(interaction, "normal", True, INVALID_PERMISSION_MSG, SLEEP_MSG):
+                return
+            if not interaction.guild or not isinstance(interaction.user, discord.Member) or not interaction.user.voice or not interaction.user.voice.channel:
+                await interaction.response.send_message("Bạn cần vào kênh thoại trước.", ephemeral=True)
+                return
+
+            await interaction.response.defer(thinking=True)
+            try:
+                if not self._music_node_connecting:
+                    await self.music_manager.ensure_node(self.discord_bot)
+                voice_channel = interaction.user.voice.channel
+
+                player: wavelink.Player = interaction.guild.voice_client or await voice_channel.connect(cls=wavelink.Player)
+                if player.channel != voice_channel:
+                    await player.move_to(voice_channel)
+
+                player.autoplay = wavelink.AutoPlayMode.disabled
+                self.music_text_channels[interaction.guild.id] = interaction.channel
+
+                track = await self.music_manager.search_track(query, source="soundcloud")
+                if not track:
+                    await interaction.followup.send("Không tìm thấy bài hát phù hợp trên SoundCloud/HTTP.")
+                    return
+
+                queue = self.music_manager.get_queue(interaction.guild.id)
+                async with queue.lock:
+                    queue.items.append(track)
+
+                if not player.playing:
+                    started = await self.music_manager.play_next(player)
+                    await interaction.followup.send(f"Đang phát: **{started.title}**")
+                else:
+                    await interaction.followup.send(f"Đã thêm vào hàng đợi: **{track.title}**")
+            except Exception as e:
+                LogSystem().write("e", f"Error in /music play: {e}")
+                await interaction.followup.send(f"{ERROR_MSG}: {e}", ephemeral=True)
+
+        @music_group.command(name="skip", description="Chuyển sang bài tiếp theo")
+        async def music_skip(interaction: discord.Interaction):
+            if not interaction.guild or not interaction.guild.voice_client:
+                await interaction.response.send_message("Bot chưa ở trong kênh thoại.", ephemeral=True)
+                return
+            player: wavelink.Player = interaction.guild.voice_client
+            if not player.playing:
+                await interaction.response.send_message("Hiện không có bài nào đang phát.", ephemeral=True)
+                return
+            await interaction.response.defer()
+            nxt = await self.music_manager.play_next(player)
+            if nxt:
+                await interaction.followup.send(f"Đã chuyển sang: **{nxt.title}**")
+            else:
+                await player.disconnect()
+                await interaction.followup.send("Hết hàng đợi, bot đã rời kênh thoại.")
+
+        @music_group.command(name="stop", description="Dừng phát và xóa hàng đợi")
+        async def music_stop(interaction: discord.Interaction):
+            if not interaction.guild or not interaction.guild.voice_client:
+                await interaction.response.send_message("Bot chưa ở trong kênh thoại.", ephemeral=True)
+                return
+            queue = self.music_manager.get_queue(interaction.guild.id)
+            async with queue.lock:
+                queue.items.clear()
+            player: wavelink.Player = interaction.guild.voice_client
+            await player.disconnect()
+            await interaction.response.send_message("Đã dừng phát nhạc và xóa hàng đợi.")
+
+        self.discord_bot.tree.add_command(music_group)
+
         # Register events for bot
         @self.discord_bot.event
         async def on_ready():
@@ -37,6 +128,15 @@ class Grok(GoogleBot):
                 print(f"Synced {len(synced)} slash command(s) for {self.bot_name}")
             except Exception as e:
                 print(f"Failed to sync commands for {self.bot_name}: {e}")
+
+            if not self.music_manager._node_connected and not self._music_node_connecting:
+                self._music_node_connecting = True
+                try:
+                    await self.music_manager.ensure_node(self.discord_bot)
+                except Exception as e:
+                    LogSystem().write("e", f"Failed to connect Wavelink node on_ready: {e}")
+                finally:
+                    self._music_node_connecting = False
 
         @self.discord_bot.event
         async def on_message(message: discord.Message):

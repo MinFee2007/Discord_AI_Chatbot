@@ -1,7 +1,6 @@
 import discord
 import random
 from discord import app_commands
-
 from src.system_log import LogSystem
 from src.bot_base import GoogleBot
 
@@ -19,8 +18,8 @@ class Alice(GoogleBot):
             message_limit=60
         )
 
-        ERROR_MSG = "Sorry, I'm having a bit of an issue."
-        INVALID_PERMISSION_MSG = "Sorry, I can't do that for you."
+        ERROR_MSG = "Sorry, I'm having a bit of an issue"
+        INVALID_PERMISSION_MSG = "Sorry, I can't do that for you"
         SLEEP_MSG = f"zzz *{self.bot_name} is sleeping peacefully* zzz"
 
         # Register events for client
